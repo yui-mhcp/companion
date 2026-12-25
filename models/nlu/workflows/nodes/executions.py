@@ -1,0 +1,73 @@
+# Copyright (C) 2025-now yui-mhcp project author. All rights reserved.
+# Licenced under the Affero GPL v3 Licence (the "Licence").
+# you may not use this file except in compliance with the License.
+# See the "LICENCE" file at the root of the directory for the licence information.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+from .node import NodeManager, NodeWrapper
+
+class SequentialExecution(NodeWrapper):
+    def run(self, context, ** kwargs):
+        res = None
+        for node in self.nodes:
+            if self.is_stopped(): return res
+            res = node(context, ** kwargs)
+        return res
+
+    def plot_node(self, graph, node_id, *, shape = 'box', label = None):
+        if not self.built: self.build()
+        
+        next_id = node_id
+        g_name  = 'cluster_{}'.format(self.name)
+        with graph.subgraph(name = g_name) as sub_graph:
+            sub_graph.attr(label = self.name)
+
+            first_node = None
+            prev_node  = None
+            end_node   = None
+            for node in self.nodes:
+                start_node, end_node, next_id, config = node.plot_node(sub_graph, next_id)
+                if prev_node is not None:
+                    if isinstance(prev_node, list):
+                        for n in prev_node: graph.edge(n, start_node, ** config)
+                    else:
+                        graph.edge(prev_node, start_node, ** config)
+                else:
+                    first_node = start_node
+
+                prev_node = end_node
+        
+        return first_node, end_node, next_id, {'lhead' : g_name}
+
+Graph = SequentialExecution
+
+class ParallelExecution(NodeWrapper):
+    def run(self, context, ** kwargs):
+        if len(self.nodes) == 1:
+            return [self.nodes[0](context, ** kwargs)]
+        
+        results = [NodeManager.run_async(node, context.copy(), ** kwargs) for node in self.nodes]
+        return [res.get() for res in results]
+
+    def plot_node(self, graph, node_id, *, shape = 'box', label = None):
+        if not self.built: self.build()
+
+        fork_id = str(node_id)
+        graph.node(fork_id, id = fork_id, shape = shape, label = label or 'Parallel execution')
+        next_id = node_id + 1
+
+        exits   = []
+        g_name  = 'cluster_{}'.format(self.name)
+        with graph.subgraph(name = g_name) as sub_graph:
+            sub_graph.attr(label = self.name)
+            for node in self.nodes:
+                start_id, end_id, next_id, config = node.plot_node(sub_graph, next_id)
+                graph.edge(fork_id, start_id, ** config)
+                exits.extend(end_id if isinstance(end_id, list) else [end_id])
+
+        return fork_id, exits, next_id, {}

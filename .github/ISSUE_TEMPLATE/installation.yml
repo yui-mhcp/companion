@@ -1,0 +1,62 @@
+name: Installation report
+description: The installation failed, or it worked and you want to tell which platform you used
+title: "[Installation] "
+labels: ["installation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying `companion` ! :yum: A report is useful even when everything worked, as it has only been tested on Linux with an NVIDIA GPU.
+
+        This page is public : please remove your name, your paths and your conversations from what you paste.
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go ?
+      options:
+        - It works
+        - It works, but it is very slow
+        - The installation fails
+        - It is installed, but it does not start
+        - It starts, but I get no answer
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Linux
+        - Windows
+        - Windows (WSL)
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Your GPU and its memory
+      placeholder: "RTX 3090, 24 GB (or : no GPU)"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: The versions of companion and llama.cpp
+      placeholder: "companion 0.1.0, llama.cpp b13604"
+  - type: input
+    id: config
+    attributes:
+      label: The configuration you started
+      placeholder: "examples/memory.yaml"
+  - type: textarea
+    id: logs
+    attributes:
+      label: The error message, if any
+      description: The last lines shown in the terminal
+      render: text
+  - type: textarea
+    id: comments
+    attributes:
+      label: Anything else ?
+      description: The step of the quickstart guide where you were blocked, what was not clear, how long it took...

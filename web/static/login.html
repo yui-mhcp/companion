@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="{lang}" data-theme="dark" data-prefix="{storage_prefix}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>{name}</title>
+    <meta name="theme-color" content="#0F1316">
+    <!-- one scheme only, the one of the theme : the on-screen keyboard of iPadOS can follow it -->
+    <meta name="color-scheme" content="dark">
+    <meta name="robots" content="noindex, nofollow">
+
+    <!--
+      The page of the forms served before the session cookie exists (the login, an invitation),
+      mostly self-contained : the gateway gates /static like the rest of the app. Hence the inlined
+      styles and the system font stack. Public : the icon and the stylesheet of the theme of the
+      deployment (the second one redefines the same tokens as in the app : --bg, --surface, --border,
+      --text, --text-2, --accent…), and the scripts of the page (`auth.js`, `invite.js`) : no inline
+      script, the policy of the gateway allows none.
+    -->
+    <style>
+      /* dark by default, like the app ; the accent is the color of the deployment */
+      :root,
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --brand:     {accent};
+        --bg:        #0F1316;
+        --surface:   #171C20;
+        --border:    #2C353C;
+        --text:      #EDF0F2;
+        --text-2:    #BCC6CC;
+        --accent:    var(--brand);
+        --on-accent: #0B100E;
+        --danger:    #F07167;
+        --shadow:    rgba(0, 0, 0, 0.45);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg:        #F6F4F1;
+        --surface:   #FFFFFF;
+        --border:    #DDD6CE;
+        --text:      #1E2226;
+        --text-2:    #475057;
+        --accent:    color-mix(in srgb, var(--brand) 65%, black);
+        --on-accent: #FFFFFF;
+        --danger:    #C23B30;
+        --shadow:    rgba(60, 40, 20, 0.14);
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 20px;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        padding: 32px 28px;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: var(--surface);
+        box-shadow: 0 10px 30px var(--shadow);
+      }
+      /* the frame of the icon : a theme may decorate it (::before / ::after) */
+      .avatar { position: relative; display: inline-block; margin: 0 0 16px; }
+      .logo {
+        display: block;
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        object-fit: cover;
+        box-shadow: 0 0 0 3px var(--accent);
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 30px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+      }
+      .subtitle {
+        margin: 0 0 24px;
+        font-size: 16px;
+        color: var(--text-2);
+      }
+      label {
+        display: block;
+        margin-bottom: 7px;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text-2);
+      }
+      input {
+        width: 100%;
+        margin-bottom: 18px;
+        padding: 15px 16px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 18px; /* >= 16px so iOS does not zoom on focus */
+      }
+      input:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button {
+        width: 100%;
+        padding: 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--accent);
+        color: var(--on-accent);
+        font: inherit;
+        font-size: 18px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      button:active { filter: brightness(0.9); }
+      button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+      .error[hidden], .note[hidden] { display: none; }
+      .note {
+        margin: 0 0 18px;
+        font-size: 15px;
+        color: var(--text-2);
+      }
+      .error {
+        margin: 0 0 18px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+        color: var(--danger);
+        font-size: 15px;
+        font-weight: 600;
+      }
+    </style>
+    <!-- the theme of the deployment, if any : after the base tokens, which it redefines -->
+    {theme}
+    <!-- the theme chosen in the menu of the app, before the first paint -->
+    <script src="/static/auth.js"></script>
+  </head>
+  <body>
+    <main class="card">
+      <span class="avatar"><img class="logo" src="{icon}" alt=""></span>
+      <h1>{name}</h1>
+      <p class="subtitle" id="subtitle">{subtitle}</p>
+
+      {error}
+
+      {content}
+    </main>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The generic icon of the PWA (a bot passes its own with `icon` / `ICON`). -->
+  <rect width="512" height="512" rx="112" fill="#E8663C"/>
+  <path d="M136 168a40 40 0 0 1 40-40h160a40 40 0 0 1 40 40v128a40 40 0 0 1-40 40H248l-72 56v-56a40 40 0 0 1-40-40z"
+        fill="#FFFAF6"/>
+  <circle cx="208" cy="232" r="20" fill="#E8663C"/>
+  <circle cx="304" cy="232" r="20" fill="#E8663C"/>
+</svg>

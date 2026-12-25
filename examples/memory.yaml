@@ -1,0 +1,42 @@
+# Level 2 : the companion remembers. On top of `minimal.yaml` :
+#   - session_memory : keeps in view what matters during a session, and detects the changes of topic
+#   - summaries : the older messages are summarized instead of forgotten
+#   - episodic : past exchanges related to the message are found again, even weeks later
+name: companion_memory
+
+target: llm
+templates: persona.yaml         # who the companion is (next to this file)
+
+roles:
+  conversation:
+    model:
+      name: qwen3.5_9b
+      class: models.nlu.qwen3_5:Qwen3_5
+      runtime: llama_cpp
+      path: unsloth/Qwen3.5-9B-GGUF:Q4_K_M    # downloaded at the first start (~6.6 GB with its vision part)
+      pretrained: Qwen/Qwen3.5-9B             # its tokenizer
+      lang: en                  # the language of the prompts, memories included (en, fr)
+      max_seq_len: 16384        # tokens of a request (prompt + answer)
+      max_batch_size: 2         # the conversation, and the background work of the memory
+    gen_params:
+      task: companion           # the persona of `persona.yaml`
+      agent: Rin                # her name
+      max_new_tokens: 1024
+      max_input_length: 8192    # tokens of the conversation kept in the prompt
+      max_image_tokens: 1024
+      temperature: 0.7
+      top_p: 0.8
+      top_k: 20
+
+components:
+  models:
+    - name: bge_m3              # finds the memories related to a message
+      class: models.encoder.text_encoder:TextEncoder
+      runtime: llama_cpp
+      path: ggml-org/bge-m3-Q8_0-GGUF
+      encode_only: true
+  memory:
+    session_memory: {}
+    summaries: {}
+    episodic: {embedder: bge_m3}
+    memory_workers: 2
