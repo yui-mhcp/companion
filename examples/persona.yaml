@@ -34,3 +34,15 @@ companion:
       - Quand l'utilisateur est triste ou inquiet, laisse les blagues de côté et écoute.
 
       Tu es une IA et ça te va très bien : tu n'as pas de corps et tu ne t'inventes pas une vie humaine. Tu te souviens de ce que l'utilisateur te raconte, et tu le lui redis volontiers quand il le demande. Quand une information n'est pas dans ce que tu peux lire, dis-le simplement. N'invente jamais un souvenir.
+  # what is added to the text above : your name, when it is given by `--user` ("User" is the default one)
+  system_format:
+    en: |-
+      {{- system -}}
+      {%- if user and user != "User" -%}
+          {{- "\n\nThe user's name is " + user + "." -}}
+      {%- endif -%}
+    fr: |-
+      {{- system -}}
+      {%- if user and user != "User" -%}
+          {{- "\n\nL'utilisateur s'appelle " + user + "." -}}
+      {%- endif -%}

@@ -43,9 +43,9 @@ import collections
 
 from .events import (
     QUEUED, RUNNING, DONE, ABORTED, SUPERSEDED, ERROR, HEARD, FINAL_STATUSES, USER, VOICE,
-    INTERNAL_ERROR, INVALID_EXCHANGE, DUPLICATE_EXCHANGE, ExchangeStatus
+    INTERNAL_ERROR, INVALID_EXCHANGE, DUPLICATE_EXCHANGE, ExchangeStatus, MessageEvent
 )
-from .message import channel_key
+from .message import GROUP_KIND, channel_key, conversation_kind
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +184,20 @@ class Exchange:
         if self.displays: snapshot['displays'] = list(self.displays)
         return snapshot
 
+    def user_message(self, text):
+        """ The `MessageEvent` of its user : `text`, its attachments, its author in a room and in an inner conversation
+            (an agent by its id) """
+        authors = conversation_kind(self.origin) == GROUP_KIND or self.inner is not None
+        author  = getattr(self.origin, 'agent', None) or self.user_id
+        return MessageEvent(
+            self.id, USER, text,
+            final   = True,
+            attachments = self.attachments or None,
+            files   = self.attached_files or None,
+            user    = self.user if authors else None,
+            user_id = str(author) if authors and author is not None else None
+        )
+
     def ordered_messages(self):
         """ The last state of the messages, in thread order : the user's, then the answers """
         return [
@@ -224,6 +238,8 @@ class ExchangeRegistry:
         self._closed    = collections.defaultdict(lambda: collections.deque(maxlen = recent))
         # the time of the last new session of each channel (see `new_session`)
         self._session_start = {}
+        # the futures of `wait_closed`
+        self._waiters   = []
 
     def __len__(self):
         return sum(len(exchanges) for exchanges in self._open.values())
@@ -418,6 +434,13 @@ class ExchangeRegistry:
                 if await self._finish(exchange, ABORTED): aborted.append(exchange)
         return aborted
 
+    async def wait_closed(self):
+        """ Wait until no exchange is open """
+        while self._open:
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiters.append(waiter)
+            await waiter
+
     async def _set_status(self, exchange, status, error_code = None):
         exchange.status, exchange.error_code = status, error_code
         await self.bot.emit(exchange.origin, ExchangeStatus(
@@ -448,6 +471,10 @@ class ExchangeRegistry:
             exchange.data = {'text' : exchange.text} if exchange.text is not None else {}
             self._closed[key].append(exchange)
         if not exchanges: self._open.pop(key, None)
+        if not self._open:
+            waiters, self._waiters = self._waiters, []
+            for waiter in waiters:
+                if not waiter.done(): waiter.set_result(None)
 
 def _call(callback):
     try:

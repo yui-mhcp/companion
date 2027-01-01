@@ -20,10 +20,10 @@ from .feature import Feature
 from ..core.displays import display_event
 from ..core.document_manager import DocumentManager
 from ..core.events import (
-    INNER_CLOSED, INTERNAL_ERROR, TOO_LONG, UNAUTHORIZED, UNAVAILABLE, USER, Activity, MessageEvent, Trace
+    INNER_CLOSED, INTERNAL_ERROR, TOO_LONG, UNAUTHORIZED, UNAVAILABLE, Activity, Trace
 )
 from ..core.exchange import ExchangeError
-from ..core.message import GROUP_KIND, conversation_kind
+from ..core.message import conversation_kind
 
 # what the model reports when a turn is rolled back without answer (its `error`, see `BaseLLM.infer`), or refused by
 # its conversation or its memories (the `code` of a `TurnRefused`, see `models/nlu/conversations/refusal.py`)
@@ -80,20 +80,10 @@ class ConversationMode(Feature):
 
     async def open_turn(self, exchange, text):
         """ Open the turn of `exchange` : the session it closes (inactivity) announced, then the `message` of its user
-            (`text`, its attachments, its author in a room and in an inner conversation — an agent by its id). Return
-            the time of the turn, which the model must be given (`now`) """
+            (`text`, see `Exchange.user_message`). Return the time of the turn, which the model must be given (`now`) """
         now = time.time()
         await self.llm.announce_boundary(exchange.origin, now)
-        authors = conversation_kind(exchange.origin) == GROUP_KIND or exchange.inner is not None
-        author  = getattr(exchange.origin, 'agent', None) or exchange.user_id
-        await self.bot.emit(exchange.origin, MessageEvent(
-            exchange.id, USER, text,
-            final   = True,
-            attachments = exchange.attachments or None,
-            files   = exchange.attached_files or None,
-            user    = exchange.user if authors else None,
-            user_id = str(author) if authors and author is not None else None
-        ))
+        await self.bot.emit(exchange.origin, exchange.user_message(text))
         return now
 
     def turn_config(self, exchange, now, files, ** kwargs):

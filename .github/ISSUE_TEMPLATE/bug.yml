@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as expected
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping to improve `companion` ! :yum: If the problem comes from the installation, please use the *Installation report* instead.
+
+        This page is public : please remove your name, your paths and your conversations from what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened ?
+      description: What you did, what you expected, and what you got instead
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it ?
+      description: The command, the configuration or a small piece of code. A made-up example is enough !
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: The error message, if any
+      description: The last lines shown in the terminal
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Your version and your system
+      placeholder: "companion 0.2.0, llama.cpp b13604, Windows 10, RTX 3080"
+    validations:
+      required: true

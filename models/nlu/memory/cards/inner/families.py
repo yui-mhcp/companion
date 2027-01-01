@@ -12,7 +12,7 @@
 """
     The families of cards of the inner conversations of an agent (the inner conversations opened by its tools) : each
     tool opening an inner conversation declares its family (`InnerPolicy.family` : `{name, kind, description, cap,
-    name_bonus}`), a namespace of roots (`{family}-{inner_id}`, one root per inner conversation), and the agent keeps
+    name_bonus, index}`), a namespace of roots (`{family}-{inner_id}`, one root per inner conversation), and the agent keeps
     every family declared so far — an agent level registry, persisted in `{directory}/memory/inner_families.json` (in
     memory for an agent without directory) :
 
@@ -32,8 +32,12 @@ from utils import dump_json, load_json
 FAMILIES_FILE   = 'inner_families.json'
 MEMORY_DIR      = 'memory'
 
-# the keys of the description of a family (see `CardFamily`)
-SPEC_KEYS   = ('name', 'kind', 'description', 'cap', 'name_bonus')
+# the label of the single entry of the index standing for the cards of a family (a `str` or `{lang : text}`), else they
+# are listed like any card
+INDEX_KEY   = 'index'
+
+# the keys of the description of a family (`INDEX_KEY` aside, see `CardFamily`)
+SPEC_KEYS   = ('name', 'kind', 'description', 'cap', 'name_bonus', INDEX_KEY)
 
 _families   = {}
 _lock       = threading.Lock()

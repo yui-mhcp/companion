@@ -22,10 +22,11 @@
     workshop opened by a tool of the assistant) : a message of one names it as well (`inner`, its name), in both
     directions — its exchanges are its own, its readers those of its channel.
 
-    Requests and their answers : `ref` is an id chosen by the client. A `room`, `memory`, `admin` or `upload` message is
-    answered by a `reply {ref, data}` to its session only (never an event, never in a snapshot), a rejected message by
-    an `error {code, detail?, ref?}`. A rejected `input` with an `exchange_id` fails that exchange instead (its `error`
-    status, for every device of the channel).
+    Requests and their answers : a message with a `ref` (an id chosen by the client) is a request. A `room`, `memory`,
+    `admin`, `accounts`, `inner` or `upload` one is answered by a `reply {ref, data}` to its session only (never an
+    event, never in a snapshot). A rejected message is answered by an `error {code, detail?, ref?}`, the only answer of a
+    `control` or a `command` (their effect shows in the events). A rejected `input` with an `exchange_id` fails that
+    exchange instead (its `error` status, for every device of the channel).
 
     Client -> bot :
         - `input`   : `{exchange_id?, modality : 'text', text, attachments?, channel?, inner?}`, or in a binary frame
@@ -46,38 +47,52 @@
         - `accounts`    : `{action, ref}`, the accounts of the admins (`ACCOUNTS_ACTIONS`) : `persons`, the people of the bot
                       an account of the app may be created for (`{persons : [{id, platforms, name}]}`, see
                       `bots.platforms.web.accounts`)
-        - `inner`   : `{action, ref, inner, channel?, reason?, edits?, reviewed?}`, an action on an inner conversation
-                      (`INNER_ACTIONS` : the approvals of its opening and of its delivery, its abandon, its
-                      interruption), for the people its policy names. Answered `{inner, status}`. A decision of its
-                      delivery (`approve_close`, `refuse_close`) may name the version of the review it was taken on
-                      (`reviewed`) and carry the edits of the delivery (`edits` : `{key : text}`, at most
-                      `MAX_EDITS_LENGTH` characters in all). The action `review` reads that review, for the approvers of
-                      the delivery : answered `{inner, review, busy}` (`review` : `{preview,
-                      editable, version, error?}`, `None` : nothing to review ; `preview` : `{title, blocks}`, made of the
-                      blocks below, `error` : why the review could not be prepared ; `busy` : one of its agents works)
+        - `inner`   : `{action, ref, inner, channel?, reason?, edits?, reviewed?}`, an action on an inner conversation,
+                      for the people its policy names (see below)
+
+    Actions on an inner conversation (`inner`) :
+        - `INNER_ACTIONS` : the approvals of its opening and of its delivery, its abandon, its interruption. Answered
+          `{inner, status}`. A decision of its delivery (`approve_close`, `refuse_close`) may name the version of the
+          review it was taken on (`reviewed`) and carry the edits of the delivery (`edits` : `{key : text}`, at most
+          `MAX_EDITS_LENGTH` characters in all)
+        - `review` : the review of its delivery, for its approvers. Answered `{inner, review, busy}` :
+            - `review`  : `{preview, editable, version, error?}`, `None` when there is nothing to review. `preview` is
+              `{title, blocks}`, `error` tells why the review could not be prepared
+            - `busy`    : whether one of its agents works
 
     Bot -> client (every message carries `seq`, its position in the session) :
         - `hello`   : the identity, the state of the models, the profiles the user may load, the snapshot of the DM
                       (`dm` : whether the user may write in it), its rooms with their snapshots, and for an admin the
                       accounts it may invite (`users`). The DM and each room list their inner conversations
                       (`inner_conversations` : the fields of an `inner` event, with the snapshot of their `exchanges`)
+        - `state`   : `{models, capabilities, progress?}`, the state of the models (also in the `hello`), sent again at each
+                      progress of a loading (`bots.core.events.State`)
         - `rooms`   : `{rooms, dm}`, the rooms of the user after a change, a room new to the session with its snapshot
         - `reply` / `error` : the answers (see above)
-        - the events of `bots.core.events` : `state`, `exchange`, `message`, `segment`, `notice`, `session`, `activity`,
-          `display` (what a call of the assistant shows beside the conversation, `{exchange_id, call_id, tool, display}`,
-          its `display` made of the blocks below ; the snapshot of its exchange lists them : `displays`),
-          `inner` (what happens to an inner conversation of the channel : its state, its journal `events` with the
-          names of their authors, the `event` that changed it, what its tool shows of it (`display` :
-          `{title, summary, blocks}`, alone with its name in an event sent during a turn). A block is a `text`
-          (`{text, format, label}`, `format` in `text`, `markdown`, `mono`), a `media` (`{id, kind, alt, label}`,
-          served at `/files/{id}`), `facts` (`{facts : [{label, values, warn}]}`), a `note` (`{text, warn}`), a
-          `grid` (`{rows : [[{text, tone, mark}]], label}`, a neutral cell written as its text), `tiles`
-          (`{tiles : [{title, icon, alt, value, detail, tone}], label}`, `icon` drawn by the client) or a `diff` (`{text}`, a
-          unified difference), its keys at their default left out, an unknown block skipped). In a room and in an inner conversation, the `message`
-          of a user names its author (`user`, `user_id`, an agent by its id `agent:…`) ; in a room, an input the
-          assistant heard without answering it is closed `heard`. A snapshot of an exchange whose turn opened an inner
-          conversation names it (`opens`), the resumption after it is an exchange without user message naming it
-          (`resumes`, in its snapshot and its `exchange` events)
+        - the other events of `bots.core.events` : `exchange`, `message`, `segment`, `notice`, `session`, `activity`,
+          `display`, `inner`
+
+    What the events and the snapshots carry :
+        - `display` : what a call of the assistant shows beside the conversation, `{exchange_id, call_id, tool,
+          display}`. The snapshot of its exchange lists them (`displays`)
+        - `inner`   : what happens to an inner conversation of the channel : its state, its journal `events` with the
+          names of their authors, the `event` that changed it, and what its tool shows of it (`display` : `{title,
+          summary, blocks}`, alone with its name in an event sent during a turn)
+        - in a room and in an inner conversation, the `message` of a user names its author (`user`, `user_id`, an agent
+          by its id `agent:…`)
+        - in a room, an input the assistant heard without answering it is closed `heard`
+        - an exchange whose turn opened an inner conversation names it in its snapshot (`opens`). The resumption after it
+          is an exchange without user message naming it (`resumes`, in its snapshot and its `exchange` events)
+
+    Blocks (of a `display` or of the `preview` of a review), their keys at their default left out, an unknown one
+    skipped :
+        - `text`    : `{text, format, label}`, `format` in `text`, `markdown`, `mono`
+        - `media`   : `{id, kind, alt, label}`, served at `/files/{id}`
+        - `facts`   : `{facts : [{label, values, warn}]}`
+        - `note`    : `{text, warn}`
+        - `grid`    : `{rows : [[{text, tone, mark}]], label}`, a neutral cell written as its text
+        - `tiles`   : `{tiles : [{title, icon, alt, value, detail, tone}], label}`, `icon` drawn by the client
+        - `diff`    : `{text}`, a unified difference
 """
 
 import re
@@ -89,7 +104,7 @@ from dataclasses import dataclass, field
 
 # the modalities are the platform-agnostic ones of the events (standard library only as well)
 from ...core.events import (
-    ADMIN_ACTIONS, CONVERSATION, DOCUMENT, IMAGE, INNER_ACTIONS, MODALITIES, RETRACT, REVIEW, SHARE, VOICE
+    ADMIN_ACTIONS, CONVERSATION, INNER_ACTIONS, MODALITIES, RETRACT, REVIEW, SHARE, VOICE
 )
 
 PROTOCOL_VERSION    = 12
@@ -257,10 +272,6 @@ class Upload:
     def extension(self):
         return UPLOAD_TYPES[self.mime]
 
-    @property
-    def kind(self):
-        return DOCUMENT if self.mime in DOCUMENT_TYPES else IMAGE
-
 @dataclass
 class Abort:
     exchange_id : str   = None
@@ -354,7 +365,7 @@ def decode(frame):
 def parse_client_message(message, payload = None):
     """
         Validate a client message (its json content + the payload of a binary frame) and
-        return its typed form (`Input`, `Upload`, `Abort`, `Control`, `Command`, `Admin`, `Room`, `Memory` or `Inner`)
+        return its typed form (one of the dataclasses above)
     """
     if not isinstance(message, dict):
         raise ProtocolError(INVALID_MESSAGE, 'A message must be a json object')
@@ -375,9 +386,7 @@ def parse_client_message(message, payload = None):
             exchange_id = _optional(message, 'exchange_id', str), channel = _channel(message), inner = _inner(message)
         )
     elif kind == CONTROL:
-        action = _required(message, 'action', str)
-        if action not in CONTROL_ACTIONS:
-            raise ProtocolError(INVALID_MESSAGE, 'Unknown control action : {!r}'.format(action))
+        action = _action(message, CONTROL_ACTIONS)
         if action == LOAD and not message.get('profile', None):
             raise ProtocolError(INVALID_MESSAGE, 'A `{}` needs a `profile`'.format(action))
         return Control(
@@ -397,10 +406,7 @@ def parse_client_message(message, payload = None):
     elif kind == INNER:
         return _parse_inner(message)
     elif kind == ACCOUNTS:
-        action = _required(message, 'action', str)
-        if action not in ACCOUNTS_ACTIONS:
-            raise ProtocolError(INVALID_MESSAGE, 'Unknown accounts action : {!r}'.format(action))
-        return Accounts(action = action, ref = _ref(message))
+        return Accounts(action = _action(message, ACCOUNTS_ACTIONS), ref = _ref(message))
 
     raise ProtocolError(UNKNOWN_TYPE, 'Unknown message type : {!r}'.format(kind))
 
@@ -459,7 +465,7 @@ def rooms_message(rooms, dm = True):
     return {'type' : ROOMS, 'rooms' : rooms, 'dm' : dm}
 
 def reply_message(ref, data = None):
-    """ The answer `data` to the request `ref` (a `room`, `memory`, `admin` or `upload` message) """
+    """ The answer `data` to the request `ref` (see the module docstring) """
     message = {'type' : REPLY, 'data' : data}
     if ref: message['ref'] = ref
     return message
@@ -552,13 +558,9 @@ def _parse_upload(message, payload):
     return Upload(id = file_id, mime = mime, payload = payload, ref = ref, name = name, channel = _channel(message))
 
 def _parse_admin(message):
-    action = _required(message, 'action', str)
-    if action not in ADMIN_ACTIONS:
-        raise ProtocolError(INVALID_MESSAGE, 'Unknown admin action : {!r}'.format(action))
-
+    action  = _action(message, ADMIN_ACTIONS)
     conv    = _optional(message, 'conv', str)
     key     = _optional(message, 'key', str)
-    reason  = _optional(message, 'reason', str)
     limit   = _optional(message, 'limit', int)
     layer   = _optional(message, 'layer', str)
     card    = _optional(message, 'card', str)
@@ -571,13 +573,11 @@ def _parse_admin(message):
         _check_share(layer, key, conv, card, line)
     elif any(value is not None for value in (layer, card, line)):
         raise ProtocolError(INVALID_MESSAGE, '`layer`, `card` and `line` belong to a `{}`'.format(SHARE))
-    elif reason is not None and len(reason) > MAX_REASON_LENGTH:
-        raise ProtocolError(INVALID_MESSAGE, 'The reason exceeds {} characters'.format(MAX_REASON_LENGTH))
     elif limit is not None and not 0 < limit <= MAX_ADMIN_LIMIT:
         raise ProtocolError(INVALID_MESSAGE, '`limit` is between 1 and {}'.format(MAX_ADMIN_LIMIT))
 
     return Admin(
-        action = action, ref = _ref(message), conv = conv, key = key, reason = (reason or '').strip() or None, limit = limit,
+        action = action, ref = _ref(message), conv = conv, key = key, reason = _reason(message), limit = limit,
         layer = layer, card = card, line = line
     )
 
@@ -594,13 +594,10 @@ def _check_share(layer, key, conv, card, line):
         raise ProtocolError(INVALID_MESSAGE, 'A `{}` needs the text of a line'.format(SHARE))
 
 def _parse_room(message):
-    action = _required(message, 'action', str)
-    if action not in ROOM_ACTIONS:
-        raise ProtocolError(INVALID_MESSAGE, 'Unknown room action : {!r}'.format(action))
-
+    action  = _action(message, ROOM_ACTIONS)
     room    = _optional(message, 'room', str)
     name    = _optional(message, 'name', str)
-    description = _optional(message, 'description', str)
+    description = _optional(message, 'description', str, MAX_DESCRIPTION_LENGTH)
     members = message.get('members', None)
     if room is not None and not ROOM_ID_RE.match(room):
         raise ProtocolError(INVALID_MESSAGE, 'Invalid room id : {!r}'.format(room))
@@ -610,8 +607,6 @@ def _parse_room(message):
         raise ProtocolError(INVALID_MESSAGE, 'The name of a room has 1 to {} characters'.format(MAX_ROOM_NAME_LENGTH))
     elif action == CREATE and name is None:
         raise ProtocolError(INVALID_MESSAGE, 'A `{}` needs a `name`'.format(action))
-    elif description is not None and len(description) > MAX_DESCRIPTION_LENGTH:
-        raise ProtocolError(INVALID_MESSAGE, 'The description exceeds {} characters'.format(MAX_DESCRIPTION_LENGTH))
     elif members is not None and (
         not isinstance(members, list) or len(members) > MAX_MEMBERS
         or not all(isinstance(m, str) and CHANNEL_RE.match(m) for m in members)
@@ -627,23 +622,18 @@ def _parse_room(message):
     )
 
 def _parse_inner(message):
-    action = _required(message, 'action', str)
-    if action not in INNER_ACTIONS and action != REVIEW:
-        raise ProtocolError(INVALID_MESSAGE, 'Unknown action on an inner conversation : {!r}'.format(action))
-    inner  = _inner(message)
-    reason = _optional(message, 'reason', str)
+    action  = _action(message, (* INNER_ACTIONS, REVIEW))
+    inner   = _inner(message)
+    edits   = _edits(message)
+    reviewed    = _optional(message, 'reviewed', str, MAX_REF_LENGTH)
     if inner is None:
         raise ProtocolError(INVALID_MESSAGE, 'An `{}` names its inner conversation (`inner`)'.format(INNER))
-    elif reason is not None and len(reason) > MAX_REASON_LENGTH:
-        raise ProtocolError(INVALID_MESSAGE, 'The reason exceeds {} characters'.format(MAX_REASON_LENGTH))
-    edits, reviewed = _edits(message), _optional(message, 'reviewed', str)
-    if (edits is not None or reviewed is not None) and action not in ('approve_close', 'refuse_close'):
+    elif (edits is not None or reviewed is not None) and action not in ('approve_close', 'refuse_close'):
         raise ProtocolError(INVALID_MESSAGE, 'Only a decision of the delivery carries `edits` / `reviewed`')
-    if reviewed is not None and len(reviewed) > MAX_REF_LENGTH:
-        raise ProtocolError(INVALID_MESSAGE, '`reviewed` is too long')
+
     return Inner(
-        action = action, inner = inner, ref = _ref(message), channel = _channel(message),
-        reason = (reason or '').strip() or None, edits = edits, reviewed = reviewed
+        action = action, inner = inner, ref = _ref(message), channel = _channel(message), reason = _reason(message),
+        edits = edits, reviewed = reviewed
     )
 
 def _edits(message):
@@ -676,10 +666,17 @@ def _channel(message):
     return channel
 
 def _ref(message):
-    ref = _optional(message, 'ref', str)
-    if ref is not None and len(ref) > MAX_REF_LENGTH:
-        raise ProtocolError(INVALID_MESSAGE, '`ref` is too long')
-    return ref
+    return _optional(message, 'ref', str, MAX_REF_LENGTH)
+
+def _reason(message):
+    return (_optional(message, 'reason', str, MAX_REASON_LENGTH) or '').strip() or None
+
+def _action(message, actions):
+    """ The `action` of a message, one of `actions` """
+    action = _required(message, 'action', str)
+    if action not in actions:
+        raise ProtocolError(INVALID_MESSAGE, 'Unknown `{}` action : {!r}'.format(message['type'], action))
+    return action
 
 def _loads(data):
     try:
@@ -688,14 +685,16 @@ def _loads(data):
         raise ProtocolError(INVALID_FRAME, 'Invalid json : {}'.format(e))
 
 def _required(message, key, kind):
-    value = message.get(key, None)
-    if not isinstance(value, kind) or isinstance(value, bool):
-        raise ProtocolError(INVALID_MESSAGE, '`{}` must be a {}'.format(key, kind.__name__))
+    value = _optional(message, key, kind)
+    if value is None: raise ProtocolError(INVALID_MESSAGE, '`{}` must be a {}'.format(key, kind.__name__))
     return value
 
-def _optional(message, key, kind):
+def _optional(message, key, kind, max_length = None):
+    """ The field `key` of a message, a `kind` (a text of at most `max_length` characters), `None` when absent """
     value = message.get(key, None)
     if value is None: return None
     if not isinstance(value, kind) or isinstance(value, bool):
         raise ProtocolError(INVALID_MESSAGE, '`{}` must be a {}'.format(key, kind.__name__))
+    elif max_length is not None and len(value) > max_length:
+        raise ProtocolError(INVALID_MESSAGE, '`{}` exceeds {} characters'.format(key, max_length))
     return value

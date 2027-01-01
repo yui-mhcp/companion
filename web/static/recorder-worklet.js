@@ -7,7 +7,7 @@
  * main thread decides what to keep, so no start/stop signalling is needed here.
  *
  * Samples are posted at the context's native sample rate (usually 48 kHz) : the main thread
- * resamples the whole utterance to 16 kHz once it ends (see `buildPCM` in js/audio.js).
+ * resamples the whole utterance to 16 kHz once it ends (see `buildPCM` in js/media/audio.js).
  */
 class RecorderProcessor extends AudioWorkletProcessor {
   constructor() {

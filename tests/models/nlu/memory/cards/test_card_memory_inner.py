@@ -21,13 +21,14 @@ import pytest
 
 from models.nlu.conversations import VISIBLE, Conversation, InnerConversation, Message, Session, InnerPolicy
 from models.nlu.memory import MemoryManager, build_memories
-from models.nlu.memory.cards import CardStore
+from models.nlu.memory.cards import Card, CardStore
 from models.nlu.memory.library import DocumentLibrary
 from models.nlu.memory.cards.inner import (
     FAMILIES_FILE, FAMILY_PREFIX, INNER_PASS, INNER_TASK, declare_families, declared_families, inner_root,
     release_families, inner_root_of
 )
 from models.nlu.memory.cards.inner.families import check_spec
+from models.nlu.memory.cards.inner import render as inner_render
 from models.nlu.memory.episodic_memory import _turn_unit
 from models.nlu.memory.state_memory import StateMemory
 from models.nlu.memory.utils import StateUpdate, message_text
@@ -230,3 +231,62 @@ def test_the_text_of_a_message_with_or_without_the_outputs_of_the_tools():
     assert isinstance(answer, Message)
     assert 'Status' in message_text(answer) and 'Status' not in message_text(answer, tool_outputs = False)
     assert 'Status' not in message_text({'role' : 'assistant', 'content' : answer.content}, False)
+
+
+# ===================================================================================
+#  a family standing by a single entry of the index
+# ===================================================================================
+
+POST    = {'name' : 'post', 'kind' : 'post', 'description' : {'fr' : 'Un post', 'en' : 'A post'}, 'index' : 'posts'}
+
+def _seed_posts(cards, n = 3):
+    for i in range(n):
+        cards.store.own.seed([{
+            'name' : 'post-{}'.format(i), 'kind' : 'post', 'content' : '- Sujet {}. #post-{}'.format(i, i),
+            'description' : 'A post' if i else 'The bike'
+        }], t = T0 + i * 86400)
+    cards.store.own.seed([{'name' : 'post-0-image', 'content' : '- Bleue.', 'parent' : 'post-0', 'description' : 'x'}], t = T0)
+
+def test_the_index_of_a_family_is_declared_and_persisted(agent):
+    assert declare_families(agent, [POST])
+    release_families(agent)
+    assert declared_families(agent) == [POST] and not declare_families(agent, [POST])
+
+def test_a_family_stands_by_a_single_entry(agent):
+    conv, session = _parent(agent)
+    _, cards = _cards(conv, session, inner_families = [POST])
+    texts = inner_render.get_texts('en')
+    assert cards.index_extras(None) == [] and cards.read_special(None, 'posts') == ('found', texts['empty'])
+
+    _seed_posts(cards)
+    assert not any(name.startswith('post') for name in cards.index_state(cards.store.state).cards)
+    assert 'post-1' in cards.readable_state(cards.store.state).cards
+    (label, line), = cards.index_extras(None)
+    assert label == 'posts' and texts['cards_many'].format(n = 3) in line and "read('posts')" in line
+
+    outcome, text = cards.read_special(None, 'Posts')
+    # the most recent first, the first line instead of the description every card has, never a sub-card
+    assert outcome == 'found' and text.split('\n')[1 :] == ['- post-2 — Sujet 2.', '- post-1 — Sujet 1.', '- post-0 — The bike']
+    assert cards.read_special(None, 'post-1') is None
+    assert cards.get_config()['inner_families'] == [POST]
+
+def test_a_family_without_label_is_listed_like_any_card(agent):
+    conv, session = _parent(agent)
+    _, cards = _cards(conv, session, inner_families = [{key : value for key, value in POST.items() if key != 'index'}])
+    _seed_posts(cards)
+    assert 'post-1' in cards.index_state(cards.store.state).cards
+    assert cards.index_extras(None) == [] and cards.read_special(None, 'posts') is None
+
+def test_an_inner_conversation_keeps_the_entry_of_its_root(agent):
+    _parent(agent)
+    inner, session = _inner(agent, family = 'post', name = 'post-1')
+    _, cards = _cards(inner, session, inner_families = [POST])
+    _seed_posts(cards)
+    assert [name for name in cards.index_state(cards.store.state).cards if name.startswith('post')] == ['post-1']
+    assert inner_render.get_texts('en')['cards_many'].format(n = 2) in cards.index_extras(None)[0][1]
+
+def test_the_listing_is_bounded():
+    roots = [Card('post-{}'.format(i), description = 'd', created = T0 + i) for i in range(5)]
+    texts = inner_render.get_texts('en')
+    text, shown = inner_render.listing(roots, texts, count = lambda text: 1, max_tokens = 3)
+    assert text.split('\n')[-1] == texts['more'].format(n = 3) and shown == [] and 'post-4' in text and 'post-0' not in text

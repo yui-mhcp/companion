@@ -11,7 +11,7 @@
 
 """ The log of the rethemer (`ThemeLog`) : the cards in flight, and the versions already decided. """
 
-from models.nlu.memory.cards.themer import ThemeLog
+from models.nlu.memory.cards.themer import UNTHEMABLE, ThemeLog
 
 def test_a_card_in_flight_is_not_due_until_released():
     log = ThemeLog(None)
@@ -25,3 +25,10 @@ def test_a_decided_version_is_not_due():
     log = ThemeLog(None)
     log.journal({'id' : 'theme:totoro-x@3', 'card' : 'totoro-x', 'outcome' : 'themed', 'tokens_after' : 900})
     assert not log.due('totoro-x', 'theme:totoro-x@3', 2000) and log.due('totoro-x', 'theme:totoro-x@4', 2000)
+
+def test_a_card_relieved_by_another_pass_is_due_again():
+    """ `unthemable` at 1000 tokens, brought back under its cap since (`relieved`) : due at its next overflow """
+    log = ThemeLog(None)
+    log.journal({'id' : 'theme:user-x@1', 'card' : 'user-x', 't' : 10., 'outcome' : UNTHEMABLE, 'tokens_after' : 1000})
+    assert not log.due('user-x', 'theme:user-x@2', 700) and log.due('user-x', 'theme:user-x@2', 1250)
+    assert log.due('user-x', 'theme:user-x@2', 700, relieved = 10.) and not log.due('user-x', 'theme:user-x@2', 700, relieved = 9.)

@@ -250,6 +250,8 @@ class Turn:
     # was cut by its generation budget (its text is then cut back to its last complete sentence)
     finish_reason   : str   = field(default = None, repr = False)
     truncated       : bool  = field(default = False, repr = False)
+    # what the repetition guard did over the passes (`add_guard_record`, `None` : no guard)
+    guard_record    : Dict[str, Any] = field(default = None, repr = False)
 
     # --- persistence policy (see `filter_metadata`) ---
     # Suffixes of the prompt-building kwargs (`*_format` / `*_selector` : the convention of
@@ -491,6 +493,8 @@ class Turn:
                   that is **not** derivable from the message log + the versioned templates ;
                 - `repeats`     : how much of the answer repeats an earlier answer shown by the prompt
                   (`repetition.repeats`), absent when it repeats nothing ;
+                - `guard`       : what the repetition guard did (`RepetitionGuard.measure`, see `add_guard_record`),
+                  absent without guard ;
                 - `displays`    : the views its calls showed (`[{call_id, tool, display}]`), absent without any.
             The prompt itself stays available in-memory in the `infer` output (`filter_returned_output`
             keeps it, and the bots use it for their debug logging)
@@ -525,9 +529,22 @@ class Turn:
         if context: metadata['context'] = context
         repeated = repeats(self.pred, self.repetition_sources()) if self.pred else None
         if repeated: metadata['repeats'] = repeated
+        if self.guard_record: metadata['guard'] = dict(self.guard_record)
         # nothing of the memory layer : the memories persist their own data (decisions,
         # segments), never in the messages
         return metadata
+
+    def add_guard_record(self, record):
+        """ Adds the `record` of a pass (`RepetitionGuard.measure`) : its counts are summed over the passes, its `max` is
+            the highest one, its `tail` and its `end` are those of the last pass (the end of the answer) """
+        previous = self.guard_record
+        if previous:
+            record = {
+                ** record,
+                ** {key : previous[key] + record[key] for key in ('steps', 'penalized', 'left')},
+                'max' : max(previous['max'], record['max'])
+            }
+        self.guard_record = dict(record)
 
     def repetition_sources(self):
         """ `[(id, text)]` : the earlier answers of the agent its prompt showed — the assistant messages of the history

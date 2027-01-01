@@ -85,6 +85,8 @@ PLATFORM_RETRY      = 5.
 PLATFORM_RETRY_MAX  = 300.
 # how long the platforms may take to stop once asked to (`stop`), in seconds
 PLATFORM_STOP_TIMEOUT   = 10.
+# how long the exchanges in progress may take to finish when the bot is asked to stop (SIGTERM), before being aborted
+EXCHANGE_STOP_TIMEOUT   = 60.
 
 class Bot:
     """
@@ -176,7 +178,9 @@ class Bot:
         # the last admitted message of each channel (`conversation_origins`)
         self._origins   = collections.OrderedDict()
         self._platform_tasks    = []
+        # set by `request_stop` : the bot stops, its exchanges are aborted
         self._stop_requested    = None
+        self._abort_requested   = None
         # the tasks run in the background (`schedule`)
         self._background    = set()
 
@@ -365,6 +369,11 @@ class Bot:
             logger.error('The admission of a message of {} failed : {}'.format(origin.channel_id, repr(e)))
             return 'internal'
         return None
+
+    def admit(self, origin):
+        """ Raise an `ExchangeError` (`unauthorized`) when `origin` is refused (`refusal`) """
+        code = self.refusal(origin)
+        if code is not None: raise ExchangeError(UNAUTHORIZED, 'Refused ({})'.format(code))
 
     def input_refusal(self, origin):
         """ The code refusing the input `origin` (a text, an exchange) by its platform (`Platform.input_refusal`, e.g. a
@@ -611,6 +620,9 @@ class Bot:
             # a model its author may not load : the assistant sleeps until an admin loads it
             if not self.resources.is_available(exchange.modality) and not self.resources.can_load(exchange.modality, exchange.origin):
                 raise ExchangeError(ASLEEP, 'The profile `{}` is not loaded'.format(exchange.modality))
+            if exchange.text and exchange.modality not in self.resources.capabilities:
+                # its handler emits the message of its user, maybe in minutes : a client connected meanwhile must see it
+                self.exchanges.record(exchange.channel_key, exchange.user_message(exchange.text))
             await self.resources.ensure(exchange.modality, exchange.origin)
             if not exchange.is_valid: return
 
@@ -722,8 +734,7 @@ class Bot:
         """ The memory of the room of `origin` (the `room_memory` hook : its cards, read only), for a member of it (the
             platform says who may name the room) : admitted first. Raises an `ExchangeError` (`unauthorized` — a DM
             too —, `unavailable` without hook) """
-        code = self.refusal(origin)
-        if code is not None: raise ExchangeError(UNAUTHORIZED, 'Refused ({})'.format(code))
+        self.admit(origin)
         if conversation_kind(origin) != GROUP_KIND: raise ExchangeError(UNAUTHORIZED, 'The memory of a room only')
 
         room_memory = self._hook('room_memory')
@@ -748,8 +759,7 @@ class Bot:
             the `edits` of the delivery ; `REVIEW` : the read of that review), run by the `inner_action` hook, which
             checks who may decide it : its json-able result. Admitted first : raises an `ExchangeError` (`unauthorized`,
             `unavailable` without hook, or the code of the hook) """
-        code = self.refusal(origin)
-        if code is not None: raise ExchangeError(UNAUTHORIZED, 'Refused ({})'.format(code))
+        self.admit(origin)
         if action not in INNER_ACTIONS and action != REVIEW:
             raise ValueError('Unknown action on an inner conversation : {!r}'.format(action))
         if getattr(origin, 'inner', None) is None: raise ValueError('An action on an inner conversation names it (`inner`)')
@@ -782,8 +792,8 @@ class Bot:
             requested (`request_stop`) """
         if not self.platforms: raise RuntimeError('The bot {} has no platform'.format(self.name))
 
-        self._stop_requested = asyncio.Event()
-        signals = self._install_signal_handlers()
+        self._stop_requested, self._abort_requested = asyncio.Event(), asyncio.Event()
+        restore = self._install_signal_handlers()
         try:
             await self.start()
             stop = asyncio.ensure_future(self._stop_requested.wait())
@@ -794,12 +804,15 @@ class Bot:
             stop.cancel()
         finally:
             await self.stop()
-            for sig in signals: asyncio.get_running_loop().remove_signal_handler(sig)
+            for fn in restore: fn()
 
-    def request_stop(self):
-        """ Ask `serve` to stop the bot """
-        logger.info('The bot {} is asked to stop'.format(self.name))
-        if self._stop_requested is not None: self._stop_requested.set()
+    def request_stop(self, *, abort = False):
+        """ Ask `serve` to stop the bot, once its exchanges in progress are finished (see `stop`). `abort` : at once,
+            even when it is already stopping """
+        logger.info('The bot {} is asked to stop{}'.format(self.name, ' at once' if abort else ''))
+        if self._stop_requested is None: return
+        if abort: self._abort_requested.set()
+        self._stop_requested.set()
 
     def bind_loop(self):
         """ Bind the bot to the running loop : the results of the model sub-processes are handed back to it """
@@ -809,12 +822,22 @@ class Bot:
     async def start(self):
         """ Serve every platform on the running loop (see `_serve_platform`) """
         self.bind_loop()
+        self.closing = False
         for platform in self.platforms.values():
             self._platform_tasks.append(asyncio.ensure_future(self._serve_platform(platform)))
 
     async def stop(self):
-        """ Stop the platforms (`aclose`, then their tasks once they ended or after `PLATFORM_STOP_TIMEOUT`), then the
-            providers (`stop_providers`). Never raises """
+        """
+            Refuse the new inputs (`closing`), leave `EXCHANGE_STOP_TIMEOUT` seconds to the exchanges in progress (none if
+            `request_stop(abort = True)`) and abort the others, stop the platforms (`aclose`, then their tasks once they
+            ended or after `PLATFORM_STOP_TIMEOUT`), then the providers (`stop_providers`). Never raises
+
+            An aborted exchange is not remembered by the agent, a finished one is
+        """
+        self.closing = True
+        # the platforms still give the answers to their clients
+        await self._finish_exchanges()
+        await self._abort_exchanges()
         for platform in self.platforms.values():
             try:
                 await platform.aclose()
@@ -826,7 +849,28 @@ class Bot:
             _, pending = await asyncio.wait(tasks, timeout = PLATFORM_STOP_TIMEOUT)
             for task in pending: task.cancel()
             await asyncio.gather(* tasks, return_exceptions = True)
+        # the ones opened meanwhile : a model finishes its requests before it stops
+        await self._abort_exchanges()
         self.stop_providers()
+
+    async def _finish_exchanges(self):
+        """ Wait for the end of the open exchanges, at most `EXCHANGE_STOP_TIMEOUT` seconds or until an abort is requested """
+        if not len(self.exchanges): return
+        if self._abort_requested is None: self._abort_requested = asyncio.Event()
+        if self._abort_requested.is_set(): return
+
+        logger.info('Waiting for the end of {} exchange(s)'.format(len(self.exchanges)))
+        waits = [asyncio.ensure_future(self.exchanges.wait_closed()), asyncio.ensure_future(self._abort_requested.wait())]
+        try:
+            await asyncio.wait(waits, timeout = EXCHANGE_STOP_TIMEOUT, return_when = asyncio.FIRST_COMPLETED)
+        finally:
+            for future in waits: future.cancel()
+
+    async def _abort_exchanges(self):
+        try:
+            await self.exchanges.abort_all()
+        except Exception as e:
+            logger.error('Failed to abort the exchanges : {}'.format(repr(e)), exc_info = e)
 
     def stop_providers(self):
         """ Stop the features and the models (their processes), and the executor """
@@ -865,16 +909,21 @@ class Bot:
             delay = min(delay * 2, PLATFORM_RETRY_MAX)
 
     def _install_signal_handlers(self):
-        """ SIGINT / SIGTERM request the stop of the bot (in the main thread only) : the signals handled """
+        """ SIGTERM (a service manager) requests the stop of the bot, SIGINT (Ctrl+C) its stop at once (in the main
+            thread only) : the functions removing the handlers. The loops of Windows have no signal handler : the ones of the process are used there """
         if threading.current_thread() is not threading.main_thread(): return []
-        loop, handled = asyncio.get_running_loop(), []
+        loop, restore = asyncio.get_running_loop(), []
         for sig in (signal.SIGINT, signal.SIGTERM):
+            request_stop = partial(self.request_stop, abort = sig == signal.SIGINT)
             try:
-                loop.add_signal_handler(sig, self.request_stop)
-                handled.append(sig)
-            except (NotImplementedError, RuntimeError):
+                loop.add_signal_handler(sig, request_stop)
+                restore.append(partial(loop.remove_signal_handler, sig))
+            except NotImplementedError:
+                previous = signal.signal(sig, partial(_call_in_loop, loop, request_stop))
+                restore.append(partial(signal.signal, sig, previous))
+            except RuntimeError:
                 pass
-        return handled
+        return restore
 
     async def _execute(self, fn, * args, ** kwargs):
         """ Await `fn(*args, **kwargs)` : a coroutine function directly, any other in `executor` (off the loop) """
@@ -899,3 +948,7 @@ class Bot:
     async def kill(self, message):
         """ Stop the model processes (e.g. a model that no longer answers) : the next input loads them again """
         self.stop_providers()
+
+def _call_in_loop(loop, fn, * _):
+    """ A signal handler of the process (`* _` : the signal and its frame) calling `fn` in `loop` """
+    loop.call_soon_threadsafe(fn)

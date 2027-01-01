@@ -139,3 +139,17 @@ def test_the_options_of_the_rethemer(tool_llm):
     assert cards.get_config()['themer'] == {'max_new_tokens' : 512}
     cards = _memories(tool_llm, themer = False)['cards']
     assert cards.themer is None and cards.get_config()['themer'] is False and 'cards_theme' not in cards.surface()
+
+def test_the_rethemer_measures_a_card_as_the_grouping(tool_llm):
+    """ With `compact`, the cap of a card is measured with its pointers compacted, by the rethemer and at a commit """
+    names = ['user-projet-{}'.format(name) for name in ('plan', 'tests', 'code', 'docs')]
+    seed  = {'cards' : [SEED['cards'][0], {** SEED['cards'][1], 'content' : '\n'.join(
+        '- {} : fiche {}. #user-projet'.format(name.split('-')[-1].capitalize(), name) for name in names
+    )}] + [{'name' : name, 'content' : '- x.', 'description' : 'anna : ' + name.split('-')[-1], 'parent' : 'user-projet'} for name in names]}
+    for compact in ('none', 'plain', {'pointers' : 'all'}):
+        cards = card_memories(tool_llm, seed = seed, card_max_tokens = 120, writer = {}, compact = compact)['cards']
+        state = cards.store.state
+        card  = state.cards['user-projet']
+        assert ('user-projet' in cards.over_cap()) is (compact == 'none')
+        assert cards.grouping().size(card, state) == cards.card_tokens(card, state)
+        assert ('compact' in cards.get_config()) is (compact != 'none')

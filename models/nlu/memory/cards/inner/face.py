@@ -19,6 +19,9 @@
           the agent (the option `inner_families`, injected by `declared_kwargs` from the registry of the agent) ;
         - in a **parent** (any conversation) : the families of the inner conversations are owned by no pass of its own —
           hidden from its writers, never rethemed by it —, read like any card (index, prefetch, `read`) ;
+        - a family with a label `index` (e.g. `posts`) is out of the index, a single entry standing for its cards
+          (`render.index_line`), and `read('posts')` lists them (`render.listing`). They are still found by their name and
+          by the prefetch. An inner conversation keeps the entry of its own root ;
         - in an **inner conversation** : its cards live in the store of its parent (`CardMemoryBase.store_dir`), its
           main pass writes its root and its sub-cards only (its family the root of the inner conversation, its texts the
           template of the option `inner`, `INNER_TASK` by default), it reads every card of its parent. The lenses are
@@ -38,10 +41,14 @@
     `max_new_tokens`), `inner_families` and `inner_name` (given by the memory manager, never configured).
 """
 
+from utils.translation import get_translation
 from ..base import CardMemoryBase
 from ..family import CardFamily
-from ..themes import slugify
-from .families import check_spec, declare_families, declared_families, release_families
+from ..observation import provenance
+from ..themes import normalize, slugify
+from ..reader.render import FOUND
+from . import render
+from .families import INDEX_KEY, check_spec, declare_families, declared_families, release_families
 from .prompts import INNER_TASK
 
 # the pass owning the root of an inner conversation (its key in `CardMemoryBase.families`), the prefix of the keys of
@@ -52,13 +59,16 @@ FAMILY_PREFIX   = 'inner:'
 # the tools of the pass of an inner conversation : the cards and the dates, never the agenda
 INNER_TOOLS     = ('write', 'edit', 'before', 'after')
 
+# the budget of the listing of a family (`read('{label}')`), in tokens
+LISTING_TOKENS  = 800
+
 class CardMemoryInner(CardMemoryBase):
     """
         Arguments :
             - inner     : the writing pass of an inner conversation : `{template, ** CardWriter kwargs}` (`None` : the
                           defaults)
             - inner_families    : the families of the inner conversations of the agent (`[{name, kind, description, cap,
-              name_bonus}]`, see `families.py`), given by `declared_kwargs`
+              name_bonus, index}]`, see `families.py`), given by `declared_kwargs`
             - inner_name    : the name of the inner conversation (`None` : none yet), given by `declared_kwargs`
             - kwargs    : see the other faces
     """
@@ -136,6 +146,60 @@ class CardMemoryInner(CardMemoryBase):
             return family is None or not family.contains(name)
         return any(key.startswith(FAMILY_PREFIX) and family.contains(name) for key, family in self.families.items())
 
+    def reorganize_blocked(self, name):
+        """ An inner conversation reorganizes nothing : its cards are about its own work """
+        return self.is_inner or super().reorganize_blocked(name)
+
+    def index_state(self, state):
+        """ The cards of the families standing by a single entry never listed one by one """
+        state = super().index_state(state)
+        names = [name for name in state.cards if any(self._is_indexed(spec, name) for spec in self._indexed_families())]
+        if not names: return state
+        state = state.copy()
+        for name in names: del state.cards[name]
+        return state
+
+    def index_extras(self, turn):
+        """ One entry per family standing by its label """
+        extras = super().index_extras(turn)
+        specs  = self._indexed_families()
+        if not specs: return extras
+        texts, state = render.get_texts(self.text_lang), self.readable_state(self.store.state)
+        for spec in specs:
+            label = get_translation(spec[INDEX_KEY], self.text_lang)
+            line  = render.index_line(label, self._family_roots(spec, state), texts, lang = self.text_lang, tz = self.tz)
+            if line: extras = extras + [(label, line)]
+        return extras
+
+    def read_special(self, turn, name):
+        """ `read('{label}')` : the listing of a family standing by its label (a card of this name comes first) """
+        special = super().read_special(turn, name)
+        if special is not None: return special
+        key  = normalize(str(name))
+        spec = next((spec for spec in self._indexed_families() if key in _labels(spec)), None)
+        if spec is None: return None
+        state = self.readable_state(self.store.state)
+        if slugify(name) in state.cards: return None
+        text, shown = render.listing(
+            self._family_roots(spec, state), render.get_texts(self.text_lang), generic = _texts_of(spec.get('description', None)),
+            count = self.token_counter().count_text, max_tokens = LISTING_TOKENS
+        )
+        if self.provenance_tracked():
+            self.record_rendered('read', [item for card in shown for item in provenance(self.store, card.name, card.lines[: 1])])
+        return FOUND, text
+
+    def _indexed_families(self):
+        return [spec for spec in self.inner_families if spec.get(INDEX_KEY, None)]
+
+    def _is_indexed(self, spec, name):
+        """ Whether the entry of the family `spec` stands for the card `name` (never for those of the inner conversation
+            itself) """
+        own = self.inner_family
+        return name.startswith(spec['name'] + '-') and (own is None or not own.contains(name))
+
+    def _family_roots(self, spec, state):
+        return [card for name, card in state.cards.items() if card.parent is None and self._is_indexed(spec, name)]
+
     def get_config(self):
         return {
             ** super().get_config(),
@@ -185,4 +249,13 @@ def inner_root_of(family, inner):
 
 def family_of_spec(spec):
     """ The `CardFamily` of several roots of a family of the inner conversations """
-    return CardFamily(** {** spec, 'roots' : True})
+    return CardFamily(** {** {key : value for key, value in spec.items() if key != INDEX_KEY}, 'roots' : True})
+
+def _texts_of(value):
+    """ The texts of a `str` or `{lang : text}` in every language """
+    if value is None: return ()
+    return tuple(value.values()) if isinstance(value, dict) else (str(value), )
+
+def _labels(spec):
+    """ The names `read` answers with the listing of the family `spec` : its label in every language, its name """
+    return {normalize(text) for text in (* _texts_of(spec[INDEX_KEY]), spec['name'])}

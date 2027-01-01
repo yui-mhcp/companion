@@ -1,0 +1,159 @@
+/* ── The 3D avatar (views/avatar.js) ──────────────────────────────────────── */
+/* `.app[data-avatar]` : where it is shown (off, medallion, companion, face) ; absent without avatar. */
+.avatar-canvas { display: block; width: 100%; height: 100%; animation: avatar-in 0.35s ease; }
+@keyframes avatar-in { from { opacity: 0; } }
+.avatar-portrait { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
+.has-portrait > .avatar-canvas { visibility: hidden; }
+.avatar-tools { display: flex; gap: 0.35rem; }
+.avatar-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem; height: 2.2rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  background: rgba(12, 18, 22, 0.72);
+  color: #FFFFFF;
+}
+.avatar-tool:hover { background: rgba(12, 18, 22, 0.9); }
+.avatar-tool svg { width: 1.05rem; height: 1.05rem; }
+.avatar-tool:focus-visible, .avatar-choice:focus-visible, .avatar-companion__tap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The medallion : the head goes over the top of the circle, its bottom follows the edge. */
+.avatar-medallion { display: none; }
+.app[data-avatar="medallion"] .avatar-medallion {
+  display: block;
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 114%;
+  overflow: hidden;
+  border-radius: 0 0 999px 999px;
+}
+.app[data-avatar="medallion"] #brand-avatar .brand__avatar {
+  width: 3rem; height: 3rem;
+  object-position: -99rem 0;
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent) 45%, var(--surface-2)), var(--surface));
+}
+.app[data-avatar="medallion"]:is([data-avatar-mood="thinking"], [data-avatar-mood="reading"], [data-avatar-mood="writing"]) #brand-avatar .brand__avatar { animation: avatar-ring 1.6s ease-in-out infinite; }
+@keyframes avatar-ring { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent); } }
+
+/* The companion : behind the composer, out of the flow. Its outline alone takes the touches. It is seen to its thighs from
+   220 px (`WIDE` of avatar/stage.js). */
+.app[data-avatar="companion"] { --companion: clamp(130px, 22vw, 260px); }
+.avatar-companion { display: none; }
+.app[data-avatar="companion"] .avatar-companion {
+  display: block;
+  position: absolute;
+  z-index: 1;
+  right: max(0.4rem, calc((100% - var(--column)) / 2 - 9.4rem));
+  bottom: calc(100% - 0.55rem);
+  width: var(--companion);
+  aspect-ratio: 1 / 1.12;
+  pointer-events: none;
+  transition: transform 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.app[data-avatar="companion"] .avatar-companion.is-ducked { transform: translateY(58%); }
+.app[data-avatar="companion"] .dock { z-index: 2; }
+.app[data-avatar="companion"] .dock > :not(.avatar-companion, .jump) { position: relative; z-index: 2; }
+.app[data-avatar="companion"] .dock > .jump { z-index: 3; }
+.app[data-avatar="companion"] .msg--bot { --bubble-max: 70%; }
+/* where it is that large, the messages of the user end before its outline */
+@container stage (min-width: 1000px) {
+  .app[data-avatar="companion"] .msg--user { margin-right: clamp(0px, calc(var(--companion) * 0.78 + 0.4rem - (100cqw - var(--column)) / 2), 7rem); }
+}
+.avatar-companion__tap {
+  position: absolute;
+  z-index: 1;
+  inset: 12% 24% 6%;
+  border: none;
+  border-radius: 45% 45% 0 0;
+  background: transparent;
+  pointer-events: auto;
+}
+.avatar-companion .avatar-tools {
+  position: absolute;
+  z-index: 2;
+  right: 0; bottom: 12%;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(0.4rem);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+}
+.avatar-companion.is-open .avatar-tools { visibility: visible; opacity: 1; transform: none; pointer-events: auto; }
+.avatar-companion.is-open.is-ducked { transform: none !important; }
+
+/* It sleeps : some « z » go up from its head, for the minutes it is drawn. */
+.avatar-sleep { display: none; }
+.is-avatar-asleep :is(.avatar-companion, .avatar-face):not(.has-portrait) > .avatar-sleep { display: block; }
+.avatar-sleep { position: absolute; z-index: 1; left: 66%; top: 24%; color: var(--accent); font-weight: 700; pointer-events: none; }
+.avatar-sleep i { position: absolute; opacity: 0; font-style: normal; animation: avatar-sleep 4.5s ease-out 60; }
+.avatar-sleep i:nth-child(1) { font-size: 0.8rem; }
+.avatar-sleep i:nth-child(2) { font-size: 1.05rem; animation-delay: 1.5s; }
+.avatar-sleep i:nth-child(3) { font-size: 1.35rem; animation-delay: 3s; }
+@keyframes avatar-sleep {
+  25% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(1.6rem, -3.2rem) rotate(12deg); }
+}
+
+/* Face to face : above the thread, a column beside it where the live view has one too. They share it. */
+.avatar-face { position: relative; z-index: 2; flex: 0 0 40%; min-height: 0; overflow: hidden; background: var(--surface-2); }
+.avatar-face > .avatar-tools { position: absolute; z-index: 1; top: 0.7rem; right: 0.7rem; }
+@container stage (max-width: 1099px) and (max-height: 420px) { .avatar-face { flex-basis: 30%; } }
+@container stage (min-width: 1100px) {
+  .app[data-avatar="face"] .stage__row { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) min(38%, 28rem); }
+  .app[data-avatar="face"] .stage__chat { grid-area: 1 / 1 / -1 / 2; }
+  .app[data-avatar="face"] .avatar-face { grid-area: 1 / 2; margin: 0.7rem 0.7rem 0.7rem 0; border-radius: var(--radius); }
+  .app[data-avatar="face"] .live { grid-area: 2 / 2; width: auto; min-height: 0; }
+  .app[data-avatar="face"] .stage__row:has(> .live:not([hidden], .is-closed)) { grid-template-rows: minmax(0, 44fr) minmax(0, 56fr); }
+}
+
+/* Its settings. */
+.avatar-sheet { width: min(32rem, calc(100vw - 24px)); max-width: none; max-height: 88dvh; overflow-y: auto; }
+.avatar-sheet .sheet__body { padding: 0 min(1.1rem, 22px) 1rem; }
+/* It stays in sight : the way out of a sheet which scrolls. */
+.avatar-sheet__head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: min(0.8rem, 16px) 0 min(0.5rem, 10px);
+  background: var(--surface-2);
+}
+.avatar-group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.45rem; }
+.avatar-group__title { padding: 0 0 0.35rem; color: var(--text-2); font-size: 0.8rem; font-weight: 700; }
+/* Four in a row from 24rem, else two, one under 10rem. A formula rather than a grid under @container : Safari on iPad
+   stretched its rows over the whole sheet. */
+.avatar-group--presence .avatar-choice {
+  flex: 0 0 auto;
+  width: max(clamp(25% - 0.35rem, (24rem - 100%) * 999, 50% - 0.23rem), min(100%, (10rem - 100%) * 999));
+}
+.avatar-group--outfit { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(3.7rem, 1fr)); }
+.avatar-group--decor .avatar-choice { flex: 1 0 auto; padding: 0.35rem 0.8rem; }
+.avatar-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 2.4rem;
+  padding: 0.35rem 0.2rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: var(--surface);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.avatar-choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.avatar-choice span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.avatar-group--outfit .avatar-choice { justify-content: flex-start; padding: 0 0 0.3rem; font-size: 0.7rem; }
+/* the portraits show the shoulders : their head alone */
+.avatar-choice img { width: 100%; aspect-ratio: 1; object-fit: cover; object-position: 50% 0; transform: scale(1.45); transform-origin: 50% 0; clip-path: inset(0 15% 31%); }
+.avatar-toggle { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.avatar-toggle b { display: block; font-size: 0.9rem; }
+.avatar-toggle small { display: block; color: var(--text-2); font-size: 0.8rem; line-height: 1.35; }
+.avatar-toggle input { flex: none; width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }

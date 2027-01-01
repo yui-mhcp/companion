@@ -11,7 +11,7 @@
 
 """
     The **decisions** of the background tasks of the `cards` memory (the writing passes, the documents pass, the
-    rethemer) : the record of a result once committed, and whether a journaled decision still has to be committed (a
+    rethemer, the reorganizer) : the record of a result once committed, and whether a journaled decision still has to be committed (a
     crash between the journal and the commit : `load` commits it again, without LLM call).
 """
 

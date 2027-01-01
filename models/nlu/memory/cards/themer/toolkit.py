@@ -22,7 +22,7 @@
                     the program with their number of lines are its output, a review block following it ; without
                     problem, or after `max_rounds` blocks, the loop stops
         lead / tools_format / profile   the forced start of the review block, the `python_tools` section (the
-                    texts of `prompts.TOOLS`, `prompts.MERGE_TOOLS` for a merge), the profile `expressions`
+                    texts of `prompts.TOOLS`), the profile `expressions`
 
     The calls are recorded (`calls` : `{name, theme, lines, description, round}` — `theme` : its canonical name, as
     a theme written in the card, see `themes.canonical_theme`), never applied : `operation()` folds them into the
@@ -84,7 +84,6 @@ class ThemeToolkit(Toolkit):
             - prompts   : the `ThemerPrompts`
             - slug_length   : the longest slug of a theme (its name without the name of the card)
             - max_rounds    : the maximal number of executed blocks (the program, then a review on problem)
-            - merge     : the lines numbered are those of the small themes waiting in the card (a merge)
     """
     name    = 'themes'
     profile = EXPRESSIONS
@@ -92,8 +91,7 @@ class ThemeToolkit(Toolkit):
     # a block cut by `max_new_tokens` is executed (its complete calls) : the lines it left without theme are reviewed
     continue_truncated  = True
 
-    def __init__(self, card, *, display, root, numbered, prompts, slug_length, max_rounds = 3, waiting = None,
-                 merge = False):
+    def __init__(self, card, *, display, root, numbered, prompts, slug_length, max_rounds = 3, waiting = None):
         self.card       = card
         self.display    = display
         self.root       = root
@@ -102,7 +100,6 @@ class ThemeToolkit(Toolkit):
         self.prompts    = prompts
         self.slug_length    = slug_length
         self.max_rounds = max_rounds
-        self.merge      = merge
 
         self.calls      = []        # every call, in order
         self.problems   = []        # `[{round, code, name | lines}]` : the problems told to the model
@@ -117,7 +114,7 @@ class ThemeToolkit(Toolkit):
 
     @property
     def tools_format(self):
-        return self.prompts.merge_tools if self.merge else self.prompts.tools
+        return self.prompts.tools
 
     def __repr__(self):
         return '<ThemeToolkit card={} calls={}>'.format(self.card.name, len(self.calls))

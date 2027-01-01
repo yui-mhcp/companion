@@ -15,7 +15,7 @@ import asyncio
 
 import pytest
 
-from bots.core.events import LOADING_FAILED, UNAUTHORIZED, UNKNOWN_PROFILE, RUNNING
+from bots.core.events import DOWNLOAD_FAILED, LOADING_FAILED, UNAUTHORIZED, UNKNOWN_PROFILE, RUNNING
 from bots.core.exchange import ExchangeError
 from bots.core.resources import ERROR, LOADING, OFF, READY, ResourceManager
 from tests.bots._helpers import PROFILES, FakeModel, RecordingBot, make_message, make_models, make_resources
@@ -118,6 +118,47 @@ def test_failed_loading(asserts):
     # a failed model is stopped, so that a retry starts it again
     asserts.assert_equal(1, models['llm'].stopped)
     asserts.assert_equal([], bot.resources.capabilities)
+
+DOWNLOADING = {'stage' : 'download', 'done' : 1, 'total' : 4, 'step' : 1, 'steps' : 2}
+IN_MEMORY   = {'stage' : 'load', 'done' : 0.5, 'total' : 1, 'step' : 2, 'steps' : 2}
+
+def _load_telling(* progress, ready = True):
+    """ The bot whose `llm` told `progress` (from its own thread) while it was loading, and the error of this loading """
+    models = make_models(llm = {'ready' : ready})
+    models['llm'].on_progress = None
+    gate, bot = models['llm'].block(), _bot(models = models)
+
+    async def main():
+        loading = asyncio.ensure_future(bot.resources.ensure('text'))
+        while not models['llm'].started: await asyncio.sleep(0.005)
+        for step in progress: await asyncio.to_thread(models['llm'].on_progress, step)
+        await asyncio.sleep(0.01)
+        gate.set()
+        error = (await asyncio.gather(loading, return_exceptions = True))[0]
+        # late : its loading is over
+        await asyncio.to_thread(models['llm'].on_progress, DOWNLOADING)
+        await asyncio.sleep(0.01)
+        return error
+    return bot, _run(bot, main())
+
+def test_the_progress_of_a_loading_is_emitted_with_the_states(asserts):
+    bot, _ = _load_telling(DOWNLOADING, IN_MEMORY)
+
+    asserts.assert_equal(
+        [(LOADING, None), (LOADING, {'llm' : DOWNLOADING}), (LOADING, {'llm' : IN_MEMORY}), (READY, None)],
+        [(state.models['llm'], state.progress) for state in bot.states()]
+    )
+    # what a client connected meanwhile is told : nothing once loaded
+    assert 'progress' not in bot.resources.get_status()
+
+@pytest.mark.parametrize('progress, code', (
+    ((), LOADING_FAILED), ((DOWNLOADING, ), DOWNLOAD_FAILED), ((DOWNLOADING, IN_MEMORY), LOADING_FAILED)
+))
+def test_a_download_cut_is_told_apart(asserts, progress, code):
+    bot, error = _load_telling(* progress, ready = False)
+
+    asserts.assert_equal(code, error.code)
+    asserts.assert_equal((ERROR, None), (bot.states()[-1].models['llm'], bot.states()[-1].progress))
 
 def test_unknown_profile(asserts):
     bot = _bot()
@@ -277,6 +318,15 @@ def test_a_stopped_model_is_waited_for(asserts):
     _run(bot, bot.resources.ensure('voice'))
     _run(bot, bot.resources.release('voice'))
 
+    asserts.assert_equal([{'wait' : True, 'timeout' : 7}], bot.resources.models['stt'].stop_kwargs)
+
+def test_a_loading_model_is_not_waited_for_when_the_bot_stops(asserts):
+    """ Its loading may take minutes (a download) """
+    bot = _bot(stop_timeout = 7)
+    bot.resources._states.update(llm = LOADING, stt = READY)
+    bot.stop_providers()
+
+    asserts.assert_equal([{'wait' : True, 'timeout' : 0}], bot.resources.models['llm'].stop_kwargs)
     asserts.assert_equal([{'wait' : True, 'timeout' : 7}], bot.resources.models['stt'].stop_kwargs)
 
 def test_get_profiles_tells_what_a_user_may_load(asserts):

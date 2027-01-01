@@ -25,7 +25,7 @@ import pytest
 
 from models.nlu.tools.skills import CACHE_DIR, SkillError, SkillLibrary, beta_key, content_version, relocated_source, skills_folders, source_options
 
-from ._helpers import write_skill
+from ._helpers import runs_skills, write_skill
 
 @pytest.fixture(autouse = True)
 def _release():
@@ -49,7 +49,7 @@ def test_the_options_of_a_source(tmp_path):
     repo    = str(tmp_path / 'repo')
     options = source_options({'repository' : repo, 'python' : '~/py', 'timeout' : 5})
     assert options['repository'] == repo and options['directory'] == os.path.join(repo, 'skills')
-    assert options['beta'] == os.path.join(repo, 'beta') and options['python'] == os.path.expanduser('~/py')
+    assert options['beta'] == os.path.join(repo, 'beta') and options['python'] == os.path.abspath(os.path.expanduser('~/py'))
     assert options['timeout'] == 5 and options['soft_dates']
     assert source_options(str(tmp_path / 'skills'))['beta'] == str(tmp_path / 'skills' / 'beta')
     for value in (None, False, True, {'timeout' : 5}): assert source_options(value) is None
@@ -90,6 +90,7 @@ def test_a_source_relocated(tmp_path):
     assert options == {'timeout' : 5, 'repository' : repo} and os.listdir(os.path.join(repo, 'skills')) == ['echo']
     assert relocated_source('/x', str(tmp_path / 'empty')) == {'repository' : str(tmp_path / 'empty')}
 
+@runs_skills
 def test_the_installation_of_a_skill(tmp_path):
     """ Its tests, then those of the other active skills, then copied in place : a `SkillError` names what failed """
     library = SkillLibrary(str(tmp_path / 'skills'), python = sys.executable, timeout = 10)
@@ -166,6 +167,7 @@ def echo(today: datetime.date = None) -> str:
     return today
 '''
 
+@runs_skills
 def test_the_installation_of_a_dated_skill(tmp_path):
     """ `install` gives the types of the dates of the skill (the note its call is shown with) """
     library = SkillLibrary(str(tmp_path / 'skills'), python = sys.executable, timeout = 10)

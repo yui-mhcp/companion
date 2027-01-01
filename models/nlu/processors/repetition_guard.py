@@ -52,9 +52,15 @@
     The state follows the tokens of the request (`token_ids[0]` : the prompt, then the generated tokens) : the first call
     sees the prompt only (the start of the answer is the start of a paragraph), each next call feeds the new tokens. A
     guard serves one request (one pass of a turn).
+
+    **What it did** (`measure`) : the runtime may call a copy of the guard in another process, whose state never comes
+    back. The penalties only depend on the tokens : `measure(tokens)` replays them on the generated ones, without any
+    logits. It tells where the penalties fell and whether the answer left the copy, not whether the model would have
+    copied without them.
 """
 
 import re
+import copy
 import collections
 
 import numpy as np
@@ -65,6 +71,9 @@ _SPECIAL_RE = re.compile(r'<[^<>\s]+>')
 # the flags of a token (`word_flags`) : a candidate starts a word when its first character is a letter, after a space
 # (its own, or the end of the previous token)
 LETTER, LEAD, TRAIL = 1, 2, 4
+
+# the number of steps before the end of a pass whose penalties are its `tail` (`RepetitionGuard.measure`)
+_TAIL_STEPS = 3
 
 GuardTokens = collections.namedtuple('GuardTokens', ['breaks', 'protected', 'words'])
 
@@ -194,6 +203,41 @@ class RepetitionGuard:
                 if token in self.protected: continue
                 if value > penalties.get(token, 0.): penalties[token] = value
         return penalties
+
+    def measure(self, tokens):
+        """
+            The penalties met by the generated `tokens` of a pass (the final `ends` left out), replayed on a fresh state
+            (the one of the guard is unchanged), the history `stale` tokens late as in the runtime :
+                - steps     : the number of tokens
+                - penalized : those generated while a token was penalized
+                - left      : among them, those that are not a penalized token (the answer left that copy)
+                - max       : the highest penalty of a step
+                - tail      : the same over the last `_TAIL_STEPS` steps
+                - end       : the highest penalty once the last token is generated (the step where the message ended)
+        """
+        tokens = [int(token) for token in tokens]
+        while tokens and tokens[-1] in self.ends: tokens.pop()
+
+        guard = copy.copy(self)
+        guard._run, guard._paragraph = np.zeros(len(self.source), dtype = 'int64'), []
+
+        values, left = [], 0
+        for i in range(len(tokens) + 1):
+            unseen = min(self.stale, i)
+            if i > unseen: guard._feed(tokens[i - unseen - 1])
+            penalties = guard.penalties(unseen)
+            values.append(max(penalties.values(), default = 0.))
+            if penalties and i < len(tokens) and tokens[i] not in penalties: left += 1
+
+        end = values.pop()
+        return {
+            'steps'     : len(tokens),
+            'penalized' : sum(1 for value in values if value > 0),
+            'left'      : left,
+            'max'       : round(float(max(values, default = 0.)), 2),
+            'tail'      : round(float(max(values[- _TAIL_STEPS :], default = 0.)), 2),
+            'end'       : round(float(end), 2)
+        }
 
     def _apply(self, logits, penalties):
         """ Subtracts `penalties` from `logits` (in place), the `ends` kept at their probability (`eos_neutral`) """

@@ -10,18 +10,13 @@
 # limitations under the License.
 
 """
-    Shared user registry for the web front-end.
+    The accounts of the front-end : a single json file, on the machine of the gateway.
 
-    A single json file describes every account, and is deployed **as-is** on both machines :
-
-        - the gateway (`web/gateway.py`, on the always-on machine) needs `password` to validate a
-          login form, and `token` to inject the `X-Token` header on the requests it lets through ;
-        - the bot (`WebPlatform`, on the GPU machine) needs `token` -> `user_id` / `name` / `is_admin`
-          to build its `tokens` mapping, and never looks at the passwords.
-
-    Keeping a single file avoids the usual drift between two half-synchronized configs : both
-    sides read the same one (through the `USERS_FILE` variable) and ignore the fields they do
-    not need.
+    The gateway is its only writer (`UsersStore` : the accounts panel of its admins and its command line). It needs
+    `password` to validate a login form, and `token` to inject the `X-Token` header on the requests it lets through. The
+    bot (`WebPlatform`, on the GPU machine) receives a copy without passwords nor tokens (`public_accounts` : the digests
+    of the tokens, pushed by the gateway, see `web.sync`). A bot without that push reads a copy of the file itself (the
+    `USERS_FILE` variable) and ignores the passwords.
 
         {
             "<username>" : {
@@ -34,14 +29,12 @@
         }
 
     `user_id` is what the bot derives the conversation, the documents and the RAG directories
-    from (see `WebPlatform._to_message`) : two accounts sharing a `user_id` share their conversation,
+    from (see `WebPlatform.to_message`) : two accounts sharing a `user_id` share their conversation,
     which is the point of a per-user (rather than per-device) login. It is a channel of the
     protocol (`USER_ID_RE`), never starting with `room-` (the ids of the rooms) : a file breaking
     this is refused (`load_users`).
 
-    The gateway is the only writer of the file (`UsersStore` : the accounts panel of its admins and its command line),
-    the bot receives a copy without passwords nor tokens (`public_accounts` : the digests of the tokens, pushed by the
-    gateway, see `web.sync`). An account may also carry :
+    An account may also carry :
 
         - `invite`  : `{hash, expires, by}`, a pending invitation (the digest of its code, see `web.auth.generate_invite`) ;
         - `activated` / `created`   : `{at, ip}` / `{at, by}`, what its admins see in their panel ;
@@ -58,7 +51,7 @@ import os
 import re
 import json
 import time
-import fcntl
+import errno
 import hashlib
 import logging
 import tempfile
@@ -66,11 +59,24 @@ import threading
 import contextlib
 import unicodedata
 
+try:
+    import fcntl
+except ImportError:
+    # Windows
+    import msvcrt
+    fcntl = None
+
+from .auth import generate_invite
 from .i18n import Problem
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_USERS_FILE  = '/etc/bots/users.json'
+
+# Windows : the interval between two tries to take the lock of a file, and how long the replacement of a file is tried
+# again (refused while another process reads it)
+LOCK_INTERVAL   = 0.02
+REPLACE_TIMEOUT = 2.
 
 REQUIRED_FIELDS = ('user_id', 'token')
 
@@ -257,7 +263,7 @@ def to_tokens(users):
 
 class UsersStore:
     """
-        The writer of a users file (the gateway, its command line) : every change is made under a lock (`flock`, shared
+        The writer of a users file (the gateway, its command line) : every change is made under a lock (`_lock`, shared
         by every process writing the file), checked (`load_users`), then written atomically (aside, synced, moved onto
         the file, its previous version kept as `<file>.bak`) — a crash never leaves a partial file, two writers never
         lose a change. Its folder must be writable (e.g. `/etc/bots/accounts/`, owned by the user of the gateway).
@@ -306,22 +312,23 @@ class UsersStore:
     def locked(self):
         """ The lock of the file, shared by every process writing it """
         with open(self.lock_file, 'a') as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            _lock(lock)
             try:
                 yield
             finally:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+                _unlock(lock)
 
     def _write(self, path, data, *, backup = False):
-        """ Write `data` to `path`, readable by its owner only (the hashes and the tokens of the accounts) """
+        """ Write `data` to `path`, readable by its owner only (the hashes and the tokens of the accounts). Windows has no
+            such mode : the file is as private as its folder """
         content = json.dumps(data, indent = 4, ensure_ascii = False) + '\n'
         if backup and os.path.exists(path):
             with open(path, 'r', encoding = 'utf-8') as file: previous = file.read()
             _atomic_write(path + '.bak', previous)
         _atomic_write(path, content)
 
-def new_account(user_id, name, *, token, by = None, person = None, invite = None, is_admin = False, password = None):
-    """ The entry of a new account (see the module docstring) : `invite` the digest of its code, `password` its hash """
+def new_account(user_id, name, *, token, by = None, person = None, is_admin = False, password = None):
+    """ The entry of a new account (see the module docstring), `password` its hash """
     infos = {
         'name'      : name,
         'user_id'   : user_id,
@@ -331,8 +338,18 @@ def new_account(user_id, name, *, token, by = None, person = None, invite = None
     }
     if person:      infos['person'] = person
     if password:    infos['password'] = password
-    if invite:      infos['invite'] = {'hash' : invite, 'expires' : int(time.time()) + INVITE_TTL, 'by' : by}
     return infos
+
+def new_invite(infos, by):
+    """ Give a new invitation to the account `infos` (it replaces the previous one) : its code, kept nowhere """
+    code, digest = generate_invite()
+    infos['invite'] = {'hash' : digest, 'expires' : int(time.time()) + INVITE_TTL, 'by' : by}
+    return code
+
+def retire(users, username, retired):
+    """ Remove the account `username` of `users` : its id joins `retired` unless another account shares it """
+    user_id = users.pop(username)['user_id']
+    if not any(infos['user_id'] == user_id for infos in users.values()): retired.append(user_id)
 
 def account_problem(user_id, name, users, retired, *, person = None, reserved = (), guest = True, reuse = False):
     """
@@ -364,20 +381,50 @@ def account_problem(user_id, name, users, retired, *, person = None, reserved = 
         return Problem('problems.person_invalid')
     return None
 
+def _lock(file):
+    """ Take the exclusive lock of `file` (an open file), waiting for it """
+    if fcntl is not None: return fcntl.flock(file.fileno(), fcntl.LOCK_EX)
+    while True:
+        # the lock is the one of a byte, at the current position
+        file.seek(0)
+        try:
+            return msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as e:
+            if e.errno not in (errno.EACCES, errno.EDEADLK): raise
+        time.sleep(LOCK_INTERVAL)
+
+def _unlock(file):
+    """ Release the lock of `file` (see `_lock`) """
+    if fcntl is not None: return fcntl.flock(file.fileno(), fcntl.LOCK_UN)
+    file.seek(0)
+    msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+
+def _replace(source, path):
+    """ Move `source` onto `path`. Windows refuses it while `path` is open : tried again for `REPLACE_TIMEOUT` seconds """
+    end = time.monotonic() + REPLACE_TIMEOUT
+    while True:
+        try:
+            return os.replace(source, path)
+        except PermissionError:
+            if fcntl is not None or time.monotonic() >= end: raise
+        time.sleep(LOCK_INTERVAL)
+
 def _atomic_write(path, content, mode = 0o600):
     """ Write `content` to `path` : aside (mode `mode`), synced, moved onto `path`, the folder synced """
     directory = os.path.dirname(path)
     fd, tmp = tempfile.mkstemp(dir = directory, prefix = '.' + os.path.basename(path) + '.', suffix = '.tmp')
     try:
-        os.fchmod(fd, mode)
+        if fcntl is not None: os.fchmod(fd, mode)
         with os.fdopen(fd, 'w', encoding = 'utf-8') as file:
             file.write(content)
             file.flush()
             os.fsync(file.fileno())
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError): os.remove(tmp)
         raise
+    # a folder cannot be opened on Windows
+    if fcntl is None: return
     dir_fd = os.open(directory, os.O_RDONLY)
     try:
         os.fsync(dir_fd)

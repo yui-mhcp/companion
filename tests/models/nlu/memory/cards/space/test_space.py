@@ -153,3 +153,12 @@ def test_the_unit_changes_are_merged_with_the_layers():
     (before, after), = space.unit_changes('u1')
     assert before.lines == ["- Aime l'automne. #totoro", '- Porte une robe. #totoro']
     assert after.lines == ["- Aime l'automne. #totoro", '- Porte une robe. #totoro', '- Lit. #totoro']
+
+def test_the_view_follows_every_state_of_its_layers():
+    """ The view is never the one of a released state, whose address a new state may take """
+    layer = CardStore(None, line_ids = True)
+    space = CardSpace(CardStore(None), [(Layer('public'), layer)])
+    for i in range(200):
+        layer.put([{'name' : 'agent', 'content' : '- Ligne {}. #totoro'.format(i)}], unit = 'u{}'.format(i), t = float(i))
+        layer.put([{'name' : 'agent', 'content' : '- Ligne {} bis. #totoro'.format(i)}], unit = 'v{}'.format(i), t = float(i))
+        assert space.get('agent').lines == ['- Ligne {} bis. #totoro'.format(i)]

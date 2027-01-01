@@ -446,6 +446,8 @@ def test_a_new_session_empties_the_snapshot_but_keeps_the_ids(asserts):
         async def handler(exchange): pass
         await registry.submit(await registry.open(make_message(), 'text', exchange_id = 'before'), handler)
         running = await registry.open(make_message(), 'text', exchange_id = 'running')
+        # longer than the precision of the clock of Windows
+        await asyncio.sleep(0.03)
         registry.new_session('anna')
         await registry.submit(await registry.open(make_message(), 'text', exchange_id = 'after'), handler)
         return [s['exchange_id'] for s in registry.snapshot('anna')], registry.recent('anna', 'before')

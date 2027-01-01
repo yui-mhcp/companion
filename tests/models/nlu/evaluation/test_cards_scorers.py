@@ -247,6 +247,26 @@ def test_snapshots_of_a_record():
     assert len(snapshots(record)) == 2
     assert journal(record) == SEEDS + WRITES and [d['unit'] for d in decisions(record)] == ['u0', 'u1']
 
+def test_a_line_published_by_the_gate_stays_in_its_card():
+    """ The gate moves a line of the conversation to a shared layer : still written for the probes, until the writer
+        replaces it — a line removed by the writer itself is lost """
+    seed    = rec('seed', 'agent', card("- Aime l'automne.\n- Aime la pluie.\n- Franche."))
+    gate    = rec('put', 'agent', card('- Franche.'), unit = 'gate:s1', version = 2)
+    first   = snapshot([seed, gate])
+    state   = WrittenState(journal(scenario_record('s', [([], first)])))
+    assert set(state.final.lines('agent')) == {"- Aime l'automne.", '- Aime la pluie.', '- Franche.'} and not state.added
+
+    replace = rec('edit', 'agent', card('- Franche.\n- Aime la pluie, un jour sur deux. #totoro-meteo'), unit = 'u2', version = 3)
+    decision = {'unit' : 'u2', 'operations' : [
+        {'op' : 'edit', 'target' : 'agent', 'status' : 'ok', 'args' : {'old' : '- Aime la pluie.', 'new' : '…'}}
+    ]}
+    state   = WrittenState(journal(scenario_record('s', [([], first), ([], snapshot([replace], decisions = [decision]))])))
+    assert set(state.final.lines('agent')) == {"- Aime l'automne.", '- Franche.', '- Aime la pluie, un jour sur deux.'}
+    assert state.added['agent'] == ['- Aime la pluie, un jour sur deux.']
+
+    removed = rec('edit', 'agent', card('- Franche.'), unit = 'u1', version = 2)
+    assert WrittenState(journal(scenario_record('s', [([], snapshot([seed, removed]))]))).final.lines('agent') == ['- Franche.']
+
 def test_the_identity_card_of_a_run_before_its_rename_is_read_as_agent():
     """ A run that stored the identity card under the slug of the agent's name : the
         first card shown to the writer (the pinned ones lead, the identity first) — `journal` reads it as `agent` """

@@ -34,6 +34,8 @@
         - `render_read` : a card, or an extract of its lines (the prefetch, see `prefetch.py`)
         - `render_agenda_block` / `render_agenda_read` : the planned entries close to `now` (the `agenda`
           block of the last message), every entry not over yet (`read('agenda')`)
+    In a `compact` mode (`compact.py`), sub-cards are named together : one line per group of the index, one line of the card
+    pointing to them.
     The readable cards are those that are neither pinned nor special (the agenda has its own block).
     The **themes** of the lines are vocabulary of the writer : never rendered to the agent
     (`strip_theme`), but the lines a rendering returns (`FrozenSections.visible`) are those of the card,
@@ -48,8 +50,9 @@ from dataclasses import dataclass, field
 from ...utils import dates
 from ..agenda import format_entry_date, upcoming, entry_bounds
 from ..card import AGENDA, AGENT
+from ..compact import NONE, compact_pointers, named_together
 from ..store.index import surface_forms
-from ..render import entry_line, index_lines, index_within
+from ..render import entry_lines, index_lines, index_within
 from ..special import pinned_names, readable_cards
 from ..themes import normalize, strip_theme
 from ..store.views import cap_lines, pointer_lines
@@ -147,6 +150,7 @@ class FrozenSections:
             - entries / omitted : the entries of the index, and the number of those omitted by its budget
             - omitted_children  : `{parent : [names]}` the children omitted by the budget of the index
             - read      : whether the agent may call `read`
+            - compact   : the compact mode of the index (`compact.py`)
             - items     : `{section : its single item}` (`None` : no section), the same objects until the
               next rendering
     """
@@ -158,12 +162,15 @@ class FrozenSections:
     omitted : int   = 0
     omitted_children    : dict  = field(default_factory = dict)
     read    : bool  = True
+    compact : str   = NONE
     items   : dict  = field(init = False, repr = False)
 
     def __post_init__(self):
         self.items = {
             'pinned_cards'  : {'text' : self.pinned, 'priority' : True} if self.pinned else None,
-            'memory_index'  : {'text' : self.index, 'read' : self.read} if self.index else None
+            'memory_index'  : {
+                'text' : self.index, 'read' : self.read, ** ({'compact' : True} if self.compact != NONE else {})
+            } if self.index else None
         }
 
     @property
@@ -179,18 +186,18 @@ class FrozenSections:
         return {i for i, line in enumerate(card.lines) if line not in visible}
 
 def freeze(state, texts, *, names, read = True, count = None, pinned_max_tokens = None, index_max_tokens = None,
-           now = None, lang = 'en', tz = None, extras = ()):
+           now = None, lang = 'en', tz = None, extras = (), compact = NONE):
     """ The `FrozenSections` of `state` : the pinned cards (displayed under `names`, see
         `special.display_names`, capped by `pinned_max_tokens`), then the index (within
         `index_max_tokens`), measured by `count` (`text -> int`) ; `extras` : the entries rendered by a face
-        (`[(group, line)]`, see `render_memory_index`) """
+        (`[(group, line)]`, see `render_memory_index`) ; `compact` : see `render_memory_index` """
     pinned, visible = render_pinned(
         state, texts, names = names, max_tokens = pinned_max_tokens, count = count if pinned_max_tokens else None,
         read = read, lang = lang, tz = tz
     )
     index, entries, omitted = render_memory_index(
         state, texts, names = names, max_tokens = index_max_tokens, count = count, read = read, now = now, tz = tz,
-        extras = extras
+        extras = extras, compact = compact
     )
     hidden = {
         name : len(state.cards[name].lines) - len(lines) for name, lines in visible.items()
@@ -198,7 +205,7 @@ def freeze(state, texts, *, names, read = True, count = None, pinned_max_tokens 
     }
     return FrozenSections(
         pinned, index, visible, hidden, entries = entries, omitted = sum(len(names) for names in omitted.values()),
-        omitted_children = omitted, read = read
+        omitted_children = omitted, read = read, compact = compact
     )
 
 def render_pinned(state, texts, *, names, max_tokens = None, count = None, read = True, lang = 'en', tz = None):
@@ -237,7 +244,7 @@ def render_pinned(state, texts, *, names, max_tokens = None, count = None, read 
     return '\n\n'.join(blocks) or None, visible
 
 def render_memory_index(state, texts, *, names = None, max_tokens = None, count = None, read = True, now = None, tz = None,
-                        extras = ()):
+                        extras = (), compact = NONE):
     """
         `(text, n_entries, omitted)` : one line per readable root or child of a root (a deeper card is named by the
         pointers of its parent) — the children of a pinned card first, under its displayed name (`names` :
@@ -247,7 +254,8 @@ def render_memory_index(state, texts, *, names = None, max_tokens = None, count 
         (a `read` of their parent lists them) — `omitted` = `{parent : [the names of its children omitted]}`. With
         `now`, a group `[agenda]` gives the number of entries to come (when there is one), then the `extras`
         (`[(group, line)]` : the entries rendered by a face, e.g. `[documents]`). `(None, 0, {})` without readable
-        card, entry to come nor extra entry
+        card, entry to come nor extra entry. `compact` : the mode (`compact.py`) naming sub-cards
+        together, on the first line of their group (the roots keep their entry)
     """
     cards  = [card for card in readable_cards(state) if state.depth(card.name) <= 1]
     coming = len(upcoming(state.agenda.values(), now, tz = tz)) if now is not None else 0
@@ -257,14 +265,15 @@ def render_memory_index(state, texts, *, names = None, max_tokens = None, count 
     lines, kept, omitted = [], [], {}
     if cards:
         group = _index_group(state, names or {})
+        plain = named_together(compact)
         kept, _ = index_within(
             cards, max_tokens if count is not None else None, count, key = lambda card: (-(card.updated or 0.), card.name),
-            group = group, keep = lambda card: card.parent is None
+            group = group, keep = lambda card: card.parent is None, plain = plain
         )
         names_kept = {card.name for card in kept}
         for card in sorted(cards, key = lambda card: card.name):
             if card.name not in names_kept: omitted.setdefault(card.parent, []).append(card.name)
-        lines = index_lines(kept, group = group)
+        lines = index_lines(kept, group = group, plain = plain)
         if omitted:
             if lines: lines.append('')
             lines.append(_more_children(texts, omitted, names or {}, read))
@@ -301,7 +310,8 @@ def _index_group(state, names):
 #        `read` tool         #
 ##############################
 
-def read_card(state, name, texts, *, frozen, names, prefetched = None, now = None, lang = 'en', tz = None, view = None):
+def read_card(state, name, texts, *, frozen, names, prefetched = None, now = None, lang = 'en', tz = None, view = None,
+              compact = NONE):
     """
         The `read(name)` tool : `(outcome, card, text)` — `card` : the name in the store of the card read
         (`agenda`, `None`). In order : a pinned card with lines out of the `frozen` sections (named by its
@@ -309,7 +319,8 @@ def read_card(state, name, texts, *, frozen, names, prefetched = None, now = Non
         it is whole in the context (`prefetched` : `{name : complete}` of the prefetch), else the card (by its
         view : `view(card) -> (indices, n_skipped) | None`, `None` : whole) —, `read('agenda')` (every entry to
         come), a pinned card shown whole — its sub-cards (`CHILDREN`) when the index omits some of them
-        (`frozen.omitted_children`), else a reminder —, else the close names
+        (`frozen.omitted_children`), else a reminder —, else the close names. `compact` : the mode of the pointers (`compact.py`), the
+        listing of the sub-cards being in the mode of the index (`frozen.compact`)
     """
     name   = str(name).strip()
     key    = normalize(name)
@@ -322,18 +333,22 @@ def read_card(state, name, texts, *, frozen, names, prefetched = None, now = Non
     if card is not None and (prefetched or {}).get(card.name, False):
         return IN_CONTEXT, card.name, texts['in_context_prefetched'].format(name = name)
     if card is not None:
-        shown = view(card) if view is not None else None
+        shown    = view(card) if view is not None else None
+        pointers = compact_pointers(card, state, lang, mode = compact)
         if shown is not None:
             return FOUND, card.name, render_view(
-                card, texts, shown[0], skipped = shown[1], name = names.get(card.name, None), lang = lang, tz = tz
+                card, texts, shown[0], skipped = shown[1], name = names.get(card.name, None), lang = lang, tz = tz,
+                pointers = pointers
             )
-        return FOUND, card.name, render_read(card, texts, lang = lang, tz = tz)
+        return FOUND, card.name, render_read(card, texts, lang = lang, tz = tz, pointers = pointers)
     if key == AGENDA and now is not None:
         return FOUND, AGENDA, render_agenda_read(state, now, texts, lang = lang, tz = tz)
     if key in pinned and frozen.omitted_children.get(pinned[key], None):
         parent = state.cards.get(pinned[key], None)
         if parent is not None:
-            return CHILDREN, parent.name, render_children(state, parent, texts, name = names.get(parent.name, None))
+            return CHILDREN, parent.name, render_children(
+                state, parent, texts, name = names.get(parent.name, None), compact = frozen.compact
+            )
     if key in pinned:
         return IN_CONTEXT, None, texts['in_context'].format(name = name)
     close = close_names(state, name)
@@ -341,37 +356,41 @@ def read_card(state, name, texts, *, frozen, names, prefetched = None, now = Non
         texts['close'].format(names = ', '.join(close)) if close else texts['no_close']
     )
 
-def render_read(card, texts, *, lines = None, name = None, read = True, lang = 'en', tz = None):
+def render_read(card, texts, *, lines = None, name = None, read = True, lang = 'en', tz = None, pointers = None):
     """
         The result of `read` : `### name (kind) — description`, its aliases, its update day, its lines —
         or an extract : only its `lines` (indices, in card order), then a marker telling how many are not
-        shown (`read` : pointing to the `read` tool). `name` : the displayed name (a pinned card)
+        shown (`read` : pointing to the `read` tool). `name` : the displayed name (a pinned card) ;
+        `pointers` : its compact `Pointers` (`None` : its lines as they are)
     """
     name   = name or card.name
     header = [texts['card'].format(name = name, kind = card.kind, description = card.description)]
     if card.aliases: header.append(texts['aliases'].format(aliases = ', '.join(card.aliases)))
     if card.updated is not None:
         header.append(texts['updated'].format(date = dates.format_human(card.updated, 'day', lang, tz = tz)))
-    if lines is None: return '\n'.join(header + ([strip_theme(line) for line in card.lines] or [texts['empty_card']]))
+    content, folded = (pointers.lines, pointers.folded) if pointers is not None else (card.lines, ())
+    every  = [i for i in range(len(content)) if i not in folded]
+    if lines is None: return '\n'.join(header + ([strip_theme(content[i]) for i in every] or [texts['empty_card']]))
 
-    shown  = [strip_theme(card.lines[i]) for i in sorted(lines)]
-    hidden = len(card.lines) - len(shown)
+    shown  = [strip_theme(content[i]) for i in sorted(lines) if i not in folded]
+    hidden = len(every) - len(shown)
     return '\n'.join(header + shown + ([_more_lines(texts, hidden, name, read)] if hidden else []))
 
-def render_children(state, card, texts, *, name = None):
+def render_children(state, card, texts, *, name = None, compact = NONE):
     """ The sub-cards of the pinned card `card` (displayed as `name`), its lines being in the context : its header, then
-        the entry of each child (`- name — description`) """
+        the entry of each child (`- name — description`, `compact` : the mode naming some together) """
     header   = texts['pinned'].format(name = name or card.name, description = card.description)
     children = sorted(state.children(card.name), key = lambda child: child.name)
-    return '\n'.join([header, texts['children']] + [entry_line(child) for child in children])
+    return '\n'.join([header, texts['children']] + entry_lines(children, plain = named_together(compact)))
 
-def render_view(card, texts, lines, *, skipped = 0, name = None, lang = 'en', tz = None):
+def render_view(card, texts, lines, *, skipped = 0, name = None, lang = 'en', tz = None, pointers = None):
     """ The view of a card read by the agent : its header, its `lines` (indices, in card order), a marker telling
-        how many are not shown, and how many of them are already in its context (`skipped`) """
-    text   = render_read(card, texts, lines = lines, name = name, read = False, lang = lang, tz = tz).split('\n')
-    hidden = len(card.lines) - len(lines) - skipped
+        how many are not shown, and how many of them are already in its context (`skipped`) — `pointers` : see `render_read` """
+    text   = render_read(card, texts, lines = lines, name = name, read = False, lang = lang, tz = tz, pointers = pointers).split('\n')
+    total  = len(card.lines) - (len(pointers.folded) if pointers is not None else 0)
+    hidden = total - len(lines) - skipped
     if hidden: text[-1] = texts['view_hidden'].format(n = hidden)
-    elif len(lines) < len(card.lines): text = text[:-1]
+    elif len(lines) < total: text = text[:-1]
     if skipped: text.append(texts['view_prefetched'].format(n = skipped))
     return '\n'.join(text)
 

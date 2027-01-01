@@ -22,7 +22,8 @@
         - `release(profile)` : stops the models of a profile that its sub-profiles do not use ;
         - the permissions : the `public` profiles may be loaded by anyone, the other ones and
           any release by an admin only ;
-        - a `State` event, emitted to every client at each change.
+        - a `State` event, emitted to every client at each change, and at each progress of a loading (a model with an
+          attribute `on_progress`, see `ProcessFeature`).
 
     Each model is started with its own **fixed** configuration (`start_kwargs`), whatever the
     mode that needs it : a model process is shared, so its configuration cannot depend on the
@@ -38,7 +39,7 @@ import asyncio
 import collections
 import logging
 
-from .events import State, UNAUTHORIZED, LOADING_FAILED, UNKNOWN_PROFILE
+from .events import State, UNAUTHORIZED, DOWNLOAD_FAILED, LOADING_FAILED, UNKNOWN_PROFILE
 from .exchange import ExchangeError
 from .commands import command
 from .translation import Translation
@@ -49,6 +50,9 @@ OFF     = 'off'
 LOADING = 'loading'
 READY   = 'ready'
 ERROR   = 'error'
+
+# the stage of a progress (see `events.State`) during which a failure is the one of the network
+DOWNLOAD    = 'download'
 
 # loading a model takes minutes : `Process.is_running` is a round-trip that only gets answered
 # once the worker starts consuming its input stream, i.e. after the model is loaded
@@ -107,6 +111,9 @@ class ResourceManager:
 
         self._states    = {name : OFF for name in self.models}
         self._tasks = {}
+        self._progress  = {}    # the last progress of the loading models
+        self._failures  = {}    # the error codes of the models whose last loading failed
+        self._emissions = set()
         self._ensuring  = collections.Counter()    # the profiles being loaded by an allowed `ensure`
 
     @property
@@ -132,7 +139,9 @@ class ResourceManager:
 
     def get_state(self):
         """ The `State` event describing the models """
-        return State(models = self.states, capabilities = self.capabilities)
+        return State(
+            models  = self.states, capabilities = self.capabilities, progress = dict(self._progress) or None
+        )
 
     def get_status(self):
         """ The json-able status reported by the platform health endpoint """
@@ -184,7 +193,7 @@ class ResourceManager:
             Load the models of `profile` that are not ready yet, in order (the models being loaded awaited, whoever
             asks)
 
-            Raises an `ExchangeError` (`unknown_profile`, `unauthorized` or `loading_failed`) :
+            Raises an `ExchangeError` (`unknown_profile`, `unauthorized`, `loading_failed` or `download_failed`) :
             it is meant to be called by an exchange, whose final status then carries the code
         """
         self._check_profile(profile)
@@ -201,7 +210,8 @@ class ResourceManager:
         try:
             for name in missing:
                 if not await self.load_model(name):
-                    raise ExchangeError(LOADING_FAILED, 'The model `{}` failed to load'.format(name))
+                    code = self._failures.get(name, LOADING_FAILED)
+                    raise ExchangeError(code, 'The model `{}` failed to load'.format(name))
         finally:
             self._ensuring[profile] -= 1
             if self._ensuring[profile] <= 0: del self._ensuring[profile]
@@ -261,9 +271,9 @@ class ResourceManager:
         return stopped
 
     def stop(self):
-        """ Stop every model (blocking), e.g. when the bot stops """
+        """ Stop every model (blocking), e.g. when the bot stops : a model still loading is not waited for """
         for name in self.models:
-            self._stop_model(name)
+            self._stop_model(name, timeout = 0 if self._states[name] == LOADING else self.stop_timeout)
 
     def _dead(self):
         """ The `ready` models whose process is not alive anymore (a model without `is_alive` never is) """
@@ -282,6 +292,11 @@ class ResourceManager:
         if dead: await self._emit_state()
 
     async def _load(self, name):
+        self._failures.pop(name, None)
+        if hasattr(self.models[name], 'on_progress'):
+            loop = asyncio.get_running_loop()
+            self.models[name].on_progress = lambda progress: _call_in(loop, self._set_progress, name, progress)
+
         await self._set_state(name, LOADING)
         try:
             ready = await self.bot._execute(
@@ -295,15 +310,18 @@ class ResourceManager:
 
         # a failed model is stopped, but its `error` state is kept : it tells the clients why a
         # capability is missing (until it is released or loaded again)
-        if not ready: await self.bot._execute(self._stop_model, name, ERROR)
+        if not ready:
+            downloading = self._progress.get(name, {}).get('stage', None) == DOWNLOAD
+            self._failures[name] = DOWNLOAD_FAILED if downloading else LOADING_FAILED
+            await self.bot._execute(self._stop_model, name, ERROR)
 
         await self._set_state(name, READY if ready else ERROR)
         return ready
 
-    def _stop_model(self, name, state = OFF):
-        """ Stop the model `name` and wait for it to exit (blocking) """
+    def _stop_model(self, name, state = OFF, *, timeout = None):
+        """ Stop the model `name` and wait for it to exit (blocking), at most `timeout` (default : `stop_timeout`) """
         try:
-            self.models[name].stop(wait = True, timeout = self.stop_timeout)
+            self.models[name].stop(wait = True, timeout = self.stop_timeout if timeout is None else timeout)
         except Exception as e:
             logger.error('Failed to stop the model `{}` : {}'.format(name, e))
         self._states[name] = state
@@ -311,7 +329,16 @@ class ResourceManager:
     async def _set_state(self, name, state):
         logger.info('Model `{}` : {} -> {}'.format(name, self._states[name], state))
         self._states[name] = state
+        if state != LOADING: self._progress.pop(name, None)
         await self._emit_state()
+
+    def _set_progress(self, name, progress):
+        """ The progress of the loading of `name` (on the loop), a late one being ignored """
+        if self._states[name] != LOADING: return
+        self._progress[name] = progress
+        task = asyncio.ensure_future(self._emit_state())
+        self._emissions.add(task)
+        task.add_done_callback(self._emissions.discard)
 
     async def _emit_state(self):
         if self.bot is not None: await self.bot.emit(None, self.get_state())
@@ -346,6 +373,14 @@ class ResourceManager:
             return RESOURCE_ERROR_MESSAGE.format(code = e.code)
         if not stopped: return NOTHING_RELEASED_MESSAGE
         return RELEASED_MESSAGE.format(models = ', '.join(stopped))
+
+def _call_in(loop, fn, * args):
+    """ Call `fn` in `loop`, from any thread """
+    try:
+        loop.call_soon_threadsafe(fn, * args)
+    except RuntimeError:
+        # the bot is stopped
+        pass
 
 def _start_and_check(feature, timeout, kwargs):
     return feature.start(** kwargs).is_running(timeout = timeout)

@@ -162,15 +162,15 @@ class BaseEncoder(BaseModel):
             indices = sorted(range(len(data)), key = lambda idx: _get_sample_length(data[idx]))
             data    = [data[idx] for idx in indices]
 
-        if self.runtime == 'keras': kwargs['as_dict'] = True
-        elif self.runtime == 'hf':  kwargs['return_dict'] = False
+        if self.runtime == 'hf': kwargs['return_dict'] = False
+        call_kwargs = self._get_call_kwargs(kwargs)
 
         embeddings = []
         for s in tqdm(range(0, len(data), batch_size)):
             inputs = self.get_input(data[s : s + batch_size], ** kwargs)
             inputs = pad_batch(inputs, pad_value = self.pad_value)
 
-            out = self.compiled_call(inputs, ** kwargs)
+            out = self.compiled_call(inputs, ** call_kwargs)
             if hasattr(out, 'output'): out = out.output
             if isinstance(out, dict):  out = out['dense']
 
@@ -197,6 +197,15 @@ class BaseEncoder(BaseModel):
                 embeddings = ops.gather(embeddings, reverse_indices, axis = 0)
 
         return embeddings
+
+    def _get_call_kwargs(self, kwargs):
+        """ The `kwargs` of `embed` supported by the model : the other ones are processing options (`get_input`) """
+        if self.runtime != 'keras': return kwargs
+
+        kwargs  = {** kwargs, 'as_dict' : True}
+        supported   = self.model.call_signature
+        if 'kwargs' in supported: return kwargs
+        return {k : v for k, v in kwargs.items() if k in supported}
 
     def infer(self, data, *, callbacks = None, predicted = None, overwrite = False, return_output = True, ** kwargs):
         """

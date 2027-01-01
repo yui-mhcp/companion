@@ -24,7 +24,7 @@ from models.nlu.tools.skills import SkillCatalog, SkillRunner, SkillTool, annota
 from models.nlu.tools.skills.dates import HINTS, TYPE_TEXTS, TYPES_NOTE, SoftDate, SoftPeriod
 from models.nlu.tools.tool_calls import ToolCall, execute_tool_calls
 
-from ._helpers import write_skill
+from ._helpers import runs_skills, write_skill
 
 @pytest.fixture
 def skill(tmp_path):
@@ -115,6 +115,7 @@ def test_call(skill):
     tool('x' * 500, times = 1)
     assert len(calls[-1]['arguments']['text']) < 300
 
+@runs_skills
 def test_errors(skill):
     tool, calls = skill
     with pytest.raises(ToolError) as error: tool(text = 'a', times = -1)

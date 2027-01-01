@@ -19,6 +19,8 @@
         - `CardMemoryWriter`    (`cards/writer/`)   : the writing passes over the units of the conversation ;
         - `CardMemoryDocuments` (`cards/documents/`): the documents of the agent, read into cards, `open` / `search` ;
         - `CardMemoryThemer`    (`cards/themer/`)   : finer themes for the cards still over their cap ;
+        - `CardMemoryReorganizer` (`cards/reorganizer/`) : the lines the rethemer could not sort, spread among the cards of
+          their family (off by default) ;
         - `CardMemoryGate`      (`cards/gate/`)     : what a conversation publishes into the shared layers of its agent ;
         - `CardMemoryElsewhere` (`cards/elsewhere/`): the cards borrowed, read only, from the other conversations it may
           read (the rule of `conversations.audience`) ;
@@ -52,7 +54,7 @@
         (job callback)      next job            commit -> decision -> embed     -
 
     The other faces : the documents (`turn_begin` : the attachments and the tree, their units queued), the rethemer
-    (the cards over their cap, between the turns) and the gate (`session_close` under `parallel`, `handover` under
+    (the cards over their cap, between the turns), the reorganizer (after it, once the units are written) and the gate (`session_close` under `parallel`, `handover` under
     `exclusive`) and the borrowed cards (`session_open` : the sources found again, `read('{prefix}:{name}')`).
     `layers_changed` is an event of the agent, outside of any turn (`MemoryManager.notify_agent`).
 
@@ -69,11 +71,12 @@ from .cards.gate import CardMemoryGate
 from .cards.elsewhere import CardMemoryElsewhere
 from .cards.inner import CardMemoryInner
 from .cards.reader import OpenTool
+from .cards.reorganizer.face import CardMemoryReorganizer
 from .cards.skills import CardMemorySkills
 from .utils import CONVERSATION_SCOPE
 
-class CardMemory(CardMemorySkills, CardMemoryInner, CardMemoryReader, CardMemoryWriter, CardMemoryDocuments, CardMemoryThemer,
-                 CardMemoryGate, CardMemoryElsewhere):
+class CardMemory(CardMemorySkills, CardMemoryInner, CardMemoryReader, CardMemoryWriter, CardMemoryDocuments, CardMemoryReorganizer,
+                 CardMemoryThemer, CardMemoryGate, CardMemoryElsewhere):
     name    = 'cards'
     scope   = CONVERSATION_SCOPE
 

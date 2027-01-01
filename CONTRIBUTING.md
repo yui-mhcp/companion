@@ -4,7 +4,7 @@ Thank you for your interest in this project ! Every contribution is welcome, wha
 
 ## How can I help ?
 
-- **Try it, and tell me how it went** : open an [installation report](https://github.com/yui-mhcp/companion/issues/new/choose), even if everything worked. It is one of the most useful contributions today, as the project has only been tested on Linux with an NVIDIA GPU
+- **Try it, and tell me how it went** : open an [installation report](https://github.com/yui-mhcp/companion/issues/new/choose), even if everything worked. It is one of the most useful contributions today, as the project has only been tested on Linux and on Windows 10, with NVIDIA GPUs
 - **Report a bug** : describe what you did, what you expected and what happened, with the error message if there is one
 - **Suggest an idea** : explain what you would like to do with your companion, rather than how to code it
 - **Improve the documentation or the translations** : if something was not clear for you, it is not clear for others either !

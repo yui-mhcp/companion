@@ -3,10 +3,10 @@
     "description": "{agent} — assistant"
   },
   "common": {
+    "render_failed": "This view could not be displayed (see the browser console).",
     "cancel": "Cancel",
     "confirm": "Confirm",
     "close_image": "Close the image",
-    "details": "Details",
     "reading": "Loading…",
     "sending": "Sending…",
     "refresh": "Refresh",
@@ -29,6 +29,7 @@
     "empty_input": "I did not hear anything.",
     "unauthorized": "You are not allowed to do that.",
     "loading_failed": "The models failed to load.",
+    "download_failed": "The download was interrupted: retry, it resumes where it stopped.",
     "unknown_profile": "This mode does not exist on this server.",
     "invalid_exchange": "The server rejected the message.",
     "duplicate_exchange": "This message has already been sent.",
@@ -70,6 +71,7 @@
     "booting": "Waking the server up…",
     "releasing": "Stopping the voice…",
     "loading": "Loading…",
+    "downloading": "Downloading… {percent}",
     "loading_llm": "Loading the language model…",
     "loading_stt": "Loading the transcription…",
     "loading_tts": "Loading the voice…",
@@ -78,6 +80,15 @@
     "voice_ready": "Online · voice ready",
     "online": "Online",
     "idle": "Idle"
+  },
+  "loading": {
+    "download": "Downloading the model",
+    "download_step": "Downloading the models ({step}/{steps})",
+    "load": "Loading the model",
+    "load_step": "Loading the models ({step}/{steps})",
+    "amount": "{done} of {total}",
+    "amount_left": "{done} of {total}, about {time} left",
+    "once": "Only the first time: the next starts will be much faster."
   },
   "banner": {
     "stale": "A new version is available.",
@@ -331,6 +342,35 @@
     "title": "Preview",
     "updated": "Preview updated"
   },
+  "avatar": {
+    "title": "Avatar",
+    "region": "{agent}, face to face",
+    "controls": "Controls of the avatar",
+    "enlarge": "See {agent} face to face",
+    "reduce": "Reduce",
+    "frame": "Change the framing",
+    "settings": "Avatar settings",
+    "done": "Done",
+    "presence": "Presence",
+    "presences": {
+      "off": "Hidden",
+      "medallion": "Medallion",
+      "companion": "Companion",
+      "face": "Face to face"
+    },
+    "outfit": "Outfit",
+    "decor": "Face to face decor",
+    "decors": {
+      "clearing": "Clearing",
+      "dawn": "Dawn",
+      "snow": "Snow",
+      "studio": "Studio"
+    },
+    "follow": "Follow with the eyes",
+    "follow_hint": "What you type, the answer, the pointer",
+    "saving": "Save energy",
+    "saving_hint": "Fewer images per second, asleep sooner"
+  },
   "blocks": {
     "grid": "Grid",
     "empty_cell": "empty",
@@ -389,7 +429,6 @@
     "empty": "No cards for now: {agent} writes some at the end of a conversation.",
     "summary": "What {agent} remembers of this room, read only.",
     "shared": "shared",
-    "render_failed": "The memory could not be displayed (see the browser console).",
     "errors": {
       "unauthorized": "You are not a member of this room.",
       "unavailable": "No memory on this server."
@@ -510,7 +549,6 @@
     "filter": "Filter",
     "filter_hint": "Filter the lines, cards, keys…",
     "offline": "Server off: the memory can be read once it is on.",
-    "render_failed": "This tab could not be displayed (see the browser console).",
     "retracted": "Line retracted: back in the card “{card}” of the conversation {conv}, private there.",
     "shared": "Line of the conversation {conv} shared: {layer}.",
     "ok": "OK",

@@ -35,12 +35,13 @@ from functools import partial
 logger = logging.getLogger(__name__)
 
 # the priorities of the sources (the lower first) : the documents received in the chat, the rethemer (short, and the
-# next unit sees the card restructured), the units of the conversation, the documents found on disk, then the gate
-# (after every unit of the conversation)
+# next unit sees the card restructured), the units of the conversation, the documents found on disk, then the
+# reorganizer (long : after every unit of the conversation), then the gate
 DOCUMENTS_CHAT_PRIORITY = 0
 THEMER_PRIORITY         = 5
 CONVERSATION_PRIORITY   = 10
 DOCUMENTS_DISK_PRIORITY = 20
+REORGANIZER_PRIORITY    = 50
 GATE_PRIORITY           = 100
 
 class UnitScheduler:

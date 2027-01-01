@@ -155,8 +155,8 @@ def test_the_lines_of_another_card_of_the_tree_are_routed_to_it():
     )
     groups = _group(current, 'user-piano', _grouping(cap = 100))
     assert [(target, n) for target, n, _ in groups] == [('user-musique', 1), ('user', 1)]
-    # a pointer towards a cousin, never towards an ancestor
-    assert current.cards['user-piano'].lines == ['- Joue du piano. #user-piano', _pointer('Musique', 'user-musique', 'user-piano')]
+    # no pointer towards a cousin (its parent names it), nor towards an ancestor
+    assert current.cards['user-piano'].lines == ['- Joue du piano. #user-piano']
     assert current.cards['user'].lines == ['- Prénom : anna. #user', '- Habite à Lyon. #user']
 
 def test_the_description_of_a_theme_waits_in_the_card():

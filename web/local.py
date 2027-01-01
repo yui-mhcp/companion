@@ -106,7 +106,7 @@ def mount_local(app, *, token, port, ** kwargs):
             - app   : the `FastAPI` application of the bot, not started yet
             - token : the token its only user is known by
             - port  : the port of the bot
-            - kwargs    : the deployment of the PWA (`create_router` : `name`, `icon`, `accent`, `theme`, `lang`)
+            - kwargs    : the deployment of the PWA (`create_router` : `name`, `icon`, `accent`, `theme`, `lang`, `avatar`)
     """
     app.include_router(create_router(local = True, ** kwargs))
 

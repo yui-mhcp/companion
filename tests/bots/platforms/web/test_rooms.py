@@ -225,3 +225,71 @@ def test_a_table_is_validated(tmp_path):
 
 def test_locked_is_an_exchange_error_code():
     assert LOCKED == 'locked'
+
+def test_an_input_without_the_model_locks_the_rooms_and_tells_their_members(tmp_path):
+    """ A model whose process died emits nothing by itself : the first refused input tells the clients """
+    bot, rooms = _bot(tmp_path, claim = _Claim())
+    platform, told = bot.platforms['web'], []
+    room = asyncio.run(rooms.create('root', 'Salon'))
+
+    async def rooms_changed(): told.append(rooms.state(room.id))
+
+    async def main():
+        await rooms.unlock(room.id, _admin())
+        platform.rooms_changed = rooms_changed
+        assert bot.input_refusal(platform.room_origin(room.id)) is None
+
+        bot.resources._states['llm'] = 'off'
+        # a read changes nothing : it would hide the change from the clients
+        assert rooms.is_locked(room.id) and room.id in rooms.unlocked
+        for _ in range(2): assert bot.input_refusal(platform.room_origin(room.id)) == LOCKED
+        await asyncio.sleep(0.01)
+        # the model loaded again does not unlock the room
+        bot.resources._states['llm'] = 'ready'
+        assert rooms.is_locked(room.id)
+    asyncio.run(main())
+    assert told == ['locked']
+
+def _slow_history(bot, change):
+    """ Run `change()` while the first history of a room is read """
+    changes = [change]
+    async def get_history(origin):
+        if not origin.is_dm and changes: await changes.pop()()
+        return []
+    bot.get_history = get_history
+
+@pytest.mark.parametrize('change', ['delete', 'remove', 'create'])
+def test_a_room_changed_while_a_session_opens(tmp_path, change):
+    """ The `hello` tells the rooms of the moment it is sent, whatever changed while the histories were read """
+    bot, rooms = _bot(tmp_path)
+    platform = bot.platforms['web']
+    room = asyncio.run(rooms.create('root', 'Salon', ['nausicaa']))
+
+    async def changed():
+        if change == 'delete':   await rooms.delete(room.id)
+        elif change == 'remove': await rooms.remove(room.id, ['nausicaa'])
+        else:                    await rooms.create('root', 'Autre', ['nausicaa'])
+
+    async def main():
+        _slow_history(bot, changed)
+        session = platform.open_session('secret-nausicaa', ws = None)
+        return session, await platform.hello(session)
+
+    session, hello = asyncio.run(main())
+    expected = [room.id, 'room-autre'] if change == 'create' else []
+    assert sorted(view['id'] for view in hello['rooms']) == sorted(expected) == session.rooms
+    assert all('exchanges' in view for view in hello['rooms'])
+
+def test_a_room_deleted_while_its_members_are_told(tmp_path):
+    bot, rooms = _bot(tmp_path)
+    platform = bot.platforms['web']
+
+    async def main():
+        session = platform.open_session('secret-nausicaa', ws = None)
+        platform.sessions.add(session)
+        _slow_history(bot, lambda: rooms.delete('room-salon'))
+        await rooms.create('root', 'Salon', ['nausicaa'])
+        return session, [session.queue.get_nowait()[0] for _ in range(session.queue.qsize())]
+
+    session, messages = asyncio.run(main())
+    assert session.rooms == [] and messages and all(message['rooms'] == [] for message in messages)

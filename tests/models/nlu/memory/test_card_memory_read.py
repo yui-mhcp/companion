@@ -20,6 +20,7 @@ from utils.text import format_text
 from utils.translation import get_translation
 from models.nlu.conversations import Conversation
 from models.nlu.memory.cards import AGENT, Operation, get_prompts, reader
+from models.nlu.memory.cards.reader import face
 from models.nlu.memory.cards.reader.face import ReadTool
 from models.nlu.prompts.templates import en, fr
 
@@ -149,6 +150,28 @@ def test_a_long_card_is_read_by_its_view(tool_llm):
     turn     = play_turn(memories, 'bonjour', T0, lang = 'fr')
     (tool, ) = memories.get_tools(turn)
     assert all(line in tool(name = 'nausicaa') for line in lines)
+
+def test_a_view_shows_the_compact_pointers_whatever_was_prefetched(tool_llm, monkeypatch):
+    """ The pointers of a card compacted (`compact`) : their line in its view, even when the pointer to one of the
+        sub-cards is already in the context, the lines prefetched not repeated """
+    topics  = ('jeux', 'films', 'velo')
+    lines   = ['- Voyages : fiche nausicaa-{}.'.format(t).replace('Voyages', t.capitalize()) for t in topics] + \
+        ['- Ligne numero {} de la fiche de Nausicaa.'.format(i) for i in range(12)]
+    seed    = {'cards' : SEED['cards'][: 2] + [{** SEED['cards'][2], 'content' : '\n'.join(lines)}] + [
+        {'name' : 'nausicaa-' + t, 'description' : 'Nausicaä : ' + t, 'content' : '- x.', 'parent' : 'nausicaa'} for t in topics
+    ]}
+    memories = card_memories(tool_llm, seed = seed, writer = False, views = {'read_tokens' : 250}, compact = 'plain')
+    turn     = play_turn(memories, 'bonjour', T0, lang = 'fr')
+    version  = memories['cards'].store.state.cards['nausicaa'].version
+    monkeypatch.setattr(face, 'prefetched', lambda turn: {'nausicaa' : {'lines' : [1, 3], 'version' : version}})
+    (tool, ) = memories.get_tools(turn)
+    text     = tool(name = 'nausicaa')
+    assert 'nausicaa-jeux, nausicaa-films, nausicaa-velo' in text and 'fiche nausicaa-films' not in text
+    assert lines[3] not in text and lines[-1] in text
+    # a line of the sub-cards and 12 lines : those neither shown nor prefetched are counted
+    shown = sum(line in text for line in lines[3 :])
+    assert FR['view_hidden'].format(n = 11 - shown) in text
+    assert 'compact' in _index(turn)
 
 def test_read_tool_can_be_disabled(tool_llm):
     memories = _memories(tool_llm, read_tool = False)

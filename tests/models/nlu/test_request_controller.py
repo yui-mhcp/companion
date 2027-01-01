@@ -24,11 +24,15 @@ participants' own states are tested in their suites) and the sentinel contract :
 `END_OF_STREAM` must be sent whatever the outcome, and `END_OF_REQUEST` at most once.
 """
 
+import logging
+
 import pytest
 
+from utils import generation_to_string
 from utils.text import Tokenizer
 from utils.text.tokenizer import _gpt_pattern
 from utils.text.text_processing import bytes_to_unicode
+from models.nlu import request_controller
 from models.nlu.request_controller import RequestController, END_OF_STREAM, END_OF_REQUEST, cut_at_markers, join_text
 
 
@@ -217,6 +221,17 @@ def test_consume_returns_the_cumulated_tokens(asserts, tokenizer):
 
 
 # --- sentinels ----------------------------------------------------------------------
+
+def test_a_generation_without_measured_time(asserts, tokenizer, monkeypatch, caplog):
+    """ The clock may not move between the first and the last token """
+    monkeypatch.setattr(request_controller.time, 'perf_counter', lambda: 1.)
+    ids = _ids(tokenizer, 'café')
+    with caplog.at_level(logging.INFO, logger = request_controller.logger.name):
+        tokens = _controller(tokenizer = tokenizer, stream_mode = 'text', callback = lambda _: None).consume(FakeStream(ids))
+
+    asserts.assert_equal([[ids]], tokens)
+    assert generation_to_string(len(ids), 0.) in caplog.text
+
 
 def test_end_of_stream_is_always_sent(asserts, tokenizer):
     received = []

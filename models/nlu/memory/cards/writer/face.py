@@ -56,6 +56,7 @@ from ..options import task_kwargs
 from ..scheduler import CONVERSATION_PRIORITY
 from ..scope import CardScope
 from ..space import check_layers
+from ..special import pinned_names
 from .lens import CardLens
 from .prompts import GROUP
 from .writer import KEY_SEP, MAIN, CardWriter, WriteResult, pass_key
@@ -334,7 +335,8 @@ class CardMemoryWriter(CardMemoryBase):
     def _oversize(self):
         """ `{name : tokens}` of the cards still over their cap after the commit (logged) """
         if self.card_max_tokens is None: return {}
-        oversize = self.over_cap()
+        # a pinned card over its cap is truncated by its section : expected
+        oversize = {name : tokens for name, tokens in self.over_cap().items() if name not in pinned_names()}
         if oversize: logger.info('[cards] Card(s) over their cap : {}'.format(oversize))
         return oversize
 

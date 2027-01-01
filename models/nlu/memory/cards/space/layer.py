@@ -250,6 +250,14 @@ class LayerSet:
             return _sets[path]
 
     @classmethod
+    def opened_stores(cls, directory):
+        """ The stores of the layers of `directory` already open (`[]` : none, nothing is loaded) """
+        if directory is None: return []
+        with _sets_lock:
+            layers = _sets.get(os.path.abspath(os.path.join(directory, MEMORY_DIR, LAYERS_DIR)), None)
+        return list(layers._stores.values()) if layers is not None else []
+
+    @classmethod
     def configure_policy(cls, directory, *, layers = None, publish = False):
         """ The change of the policy of the agent `directory` by an admin (see `configure`) """
         cls.open(directory).configure(layers, publish)

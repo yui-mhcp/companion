@@ -14,6 +14,8 @@
 
 from types import SimpleNamespace
 
+import threading
+
 import pytest
 
 from models.nlu.evaluation import run, build_target, RunArtifact
@@ -313,6 +315,52 @@ def test_llm_target_ingest_forwards_the_scripted_turn():
     assert 'ingest_latency' in out['surface'] and 'memory' not in out['surface']
 
 
+class RecordedRuntime:
+    """ The recording face of a runtime : `perf_recorder`, called by the thread of the request """
+    perf_recorder   = None
+
+    def run(self, ** record):
+        if self.perf_recorder is not None:
+            self.perf_recorder({'thread' : threading.current_thread().name, 'keys' : [], 'prefill_s' : None, ** record})
+
+
+def test_llm_target_records_the_requests_of_the_runtime():
+    """ The passes of the turn apart from the requests of the memories (another thread), at each step ; the runtime given back """
+    from models.nlu.evaluation import LLMTarget
+
+    class Model(RecordingModel):
+        def __init__(self):
+            super().__init__()
+            self.model = RecordedRuntime()
+
+        def infer(self, text, ** kwargs):
+            self.model.run(n_prompt = 100, n_output = 11, prefill_s = 0.123456789)
+            job = threading.Thread(target = self.model.run, kwargs = {'n_prompt' : 10})
+            job.start()
+            job.join()
+            return {** super().infer(text, ** kwargs), 'prompt' : 'the prompt'}
+
+    model  = Model()
+    target = LLMTarget(model)
+    model.model.run(n_prompt = 1)                   # nothing recorded yet
+    target.open_session(1000.0)
+    surface = target.send('hello', now = 1000.0)['surface']
+    assert surface['requests'] == [
+        {'n_prompt' : 100, 'n_output' : 11, 'prefill_s' : 0.12346}, {'n_prompt' : 10, 'background' : True}
+    ]
+    assert surface['turn_time'] >= 0 and surface['n_input_chars'] == len('the prompt')
+    assert len(target.ingest('question', 'answer', now = 1010.0)['surface']['requests']) == 2
+    model.model.run(n_prompt = 1)                   # out of any step : not the ones of the close
+    assert 'requests' not in target.close_session()['surface']
+    target.close()
+    assert model.model.perf_recorder is None
+
+    # a recorder set by someone else is kept
+    model.model.perf_recorder = other = [].append
+    target.open_session(2000.0)
+    assert 'requests' not in target.send('hello', now = 2000.0)['surface'] and model.model.perf_recorder is other
+
+
 def test_llm_target_warmup_goes_through_the_memory():
     from models.nlu.evaluation import LLMTarget
 
@@ -603,3 +651,54 @@ def test_the_templates_of_an_experiment_are_found_next_to_it(tmp_path):
     path = tmp_path / 'exp.yaml'
     path.write_text('name: demo\ntemplates: [persona.yaml, other.yaml]\n')
     assert load_experiment(str(path)) == {'name' : 'demo', 'templates' : [str(tmp_path / 'persona.yaml'), 'other.yaml']}
+
+
+@pytest.mark.parametrize('final_close, probes, scripted, dropped', [
+    (True,  False, False, False),       # the default : every session closed
+    (False, False, False, True),
+    (False, True,  False, False),       # the probes read the cards written by the close
+    (False, False, True,  False)        # no answer : what is written is what is played for
+])
+def test_the_last_session_is_dropped_when_nothing_reads_its_close(final_close, probes, scripted, dropped):
+    from models.nlu.evaluation.runner import play_scenario
+    from models.nlu.evaluation.scenario import parse_scenario
+
+    class DroppingTarget(EchoTarget):
+        n_dropped = 0
+        def drop_session(self):
+            self.n_dropped += 1
+            return {'surface' : {'dropped' : True}}
+
+    turn     = {'user' : 'Bonjour', 'assistant' : 'Salut !'} if scripted else 'Bonjour'
+    scenario = parse_scenario({
+        'id' : 'fr.demo.close', 'sessions' : [{'time' : 1000.0, 'turns' : ['Un']}, {'time' : 90000.0, 'turns' : [turn]}],
+        ** ({'probes' : [{'test' : 'created', 'label' : 'une fiche', 'match' : 'jiji'}]} if probes else {})
+    })
+    target = DroppingTarget()
+    target.final_close = final_close
+
+    record = play_scenario(target, scenario)
+    assert (target.closed, target.n_dropped) == ((1, 1) if dropped else (2, 0))
+    assert record.sessions[-1].close_surface.get('dropped', False) is dropped
+
+
+def test_llm_target_drops_a_session_without_closing_it(tmp_path):
+    from models.nlu.evaluation import LLMTarget
+    from models.nlu.evaluation.targets import build_target
+
+    model  = RecordingModel()
+    target = build_target({'roles' : {'conversation' : {'model' : 'fake'}}, 'final_close' : False}, model = model)
+    assert target.meta['final_close'] is False and 'final_close' not in LLMTarget(model).meta
+
+    target.open_session(1000.0)
+    target.send('question', now = 1000.0)
+    assert target.drop_session() == {'surface' : {'dropped' : True}}
+    target.close_scenario()
+    assert [call[0] for call in model.calls] == ['infer']
+
+    # the agent kept after the run : its cards are read, the session is closed
+    target = LLMTarget(model, keep = str(tmp_path), final_close = False)
+    target.open_session(1000.0)
+    target.send('question', now = 1000.0)
+    target.drop_session()
+    assert model.calls[-1][0] == 'close_session'

@@ -41,8 +41,10 @@ from dataclasses import dataclass
 
 from ....conversations import Conversation
 from ..card import AGENT
+from ..themes import strip_theme
 from .layer import LayerSet
 from .merge import SHOW, layer_of, line_of, override_key
+from ..store.grouping import GROUP
 
 # the operations of the journal of a layer (`layer_events`)
 ADD     = 'add'
@@ -243,15 +245,15 @@ def layer_events(store, layer):
     """
         The journal of the layer `layer` (its `store`), line by line, in order : `[{layer, card, key, op, before, after,
         version, t, unit, origin, reason}]` — `op` : `add` (a new id), `replace` (an id whose line changed), `remove` (an
-        id gone) ; a line moved to another card of the layer (a group) is no event
+        id gone) ; a line moved to another card of the layer (a group), or given another theme, is no event
     """
-    events, current = [], {}
+    events, current, moving = [], {}, set()     # `moving` : the ids a group took out of a card, not in another one yet
     for record in store.records():
         if record.get('entry', None): continue
         name, ids = record['card'], {line : tuple(value) for line, value in (record['state'].get('ids', None) or {}).items()}
         before = current.get(name, {})
         after  = {value[0] : (line, value[1]) for line, value in ids.items()}
-        moved  = {line_id for card, lines in current.items() if card != name for line_id in lines}
+        moved  = moving | {line_id for card, lines in current.items() if card != name for line_id in lines}
         base   = {
             'layer' : layer, 'card' : name, 't' : record.get('t', None), 'unit' : record.get('unit', None),
             'origin' : record.get('origin', None), 'reason' : record.get('reason', None)
@@ -260,13 +262,16 @@ def layer_events(store, layer):
             if line_id not in before:
                 if line_id in moved: continue
                 events.append({** base, 'key' : override_key(layer, line_id), 'op' : ADD, 'before' : None, 'after' : line, 'version' : version})
-            elif before[line_id][0] != line:
+            elif _bare(before[line_id][0]) != _bare(line):
                 events.append({** base, 'key' : override_key(layer, line_id), 'op' : REPLACE, 'before' : before[line_id][0], 'after' : line, 'version' : version})
         for line_id, (line, version) in before.items():
             if line_id in after: continue
             if any(line_id in lines for card, lines in current.items() if card != name): continue
-            if record['op'] == 'group': continue
+            if record['op'] == GROUP:
+                moving.add(line_id)
+                continue
             events.append({** base, 'key' : override_key(layer, line_id), 'op' : REMOVE, 'before' : line, 'after' : None, 'version' : version})
+        moving -= set(after)
         current[name] = after
     return events
 
@@ -282,16 +287,21 @@ def _metadata(space, card, store):
 
 def _origins(store, layer):
     """ `{key : origin}` of the current lines of the layer `layer` (its `store`), in one pass over its journal : the
-        `origin` of the record that gave each line, as it is now, its id (`{}` : a seed, an admin's write) """
+        `origin` of the record that gave each line, as it is now but for its theme, its id (`{}` : a seed, an admin's
+        write) """
     first = {}
     for record in store.records():
         origin = record.get('origin', None) or {}
         for line, value in (record['state'].get('ids', None) or {}).items():
-            first.setdefault((value[0], line), origin)
+            first.setdefault((value[0], _bare(line)), origin)
     return {
-        override_key(layer, line_id) : first.get((line_id, line), {})
+        override_key(layer, line_id) : first.get((line_id, _bare(line)), {})
         for card in store.state.cards.values() for line, (line_id, _) in card.ids.items()
     }
+
+def _bare(line):
+    """ The text of a line of a layer : a theme is no part of what was published """
+    return strip_theme(line).strip()
 
 def _locate(state, line):
     """ `(card, [id, version])` of the line `line` in a layer (`None` : not found) """

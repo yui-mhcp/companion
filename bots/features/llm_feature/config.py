@@ -46,7 +46,7 @@ def load_experiment_config(path):
         models used by name in the other sections, e.g. an embedder created at the first start : preloaded too), and
         what only a bot uses (its section `bot`, ignored by the evaluations) : the `tools` of its requests (configured tools, see `models.nlu.tools.tool_from_spec`, e.g. a
         tool opening an inner conversation) and the `agents` of its inner conversations (`{agent id : spec}`, see
-        `agents.agent_factories`)
+        `agents.agent_factories`). Its `avatar` is for the entry point (`companion.py`)
     """
     from utils import load_yaml, resolve_near
 

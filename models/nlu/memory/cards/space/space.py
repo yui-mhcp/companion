@@ -49,7 +49,7 @@ class CardSpace:
         self.own    = own
         self.layers = list(layers)
         self._lock  = threading.Lock()
-        self._key   = None
+        self._states    = None      # the states `_merged` was made from
         self._merged    = None
 
     @property
@@ -72,11 +72,11 @@ class CardSpace:
     def merged(self):
         """ The `MergedState` of the current states of the stores """
         states = [self.own.state] + [store.state for _, store in self.layers]
-        key    = tuple(map(id, states))
         with self._lock:
-            if key != self._key:
+            # the states themselves are kept : the address of a state released may be the one of a new state
+            if self._states is None or any(a is not b for a, b in zip(states, self._states)):
                 self._merged = merge(states[0], [(layer, state) for (layer, _), state in zip(self.layers, states[1 :])])
-                self._key    = key
+                self._states = states
             return self._merged
 
     @property
@@ -110,11 +110,17 @@ class CardSpace:
         return self.merged.views.get(name, None)
 
     def origin(self, name, line):
-        """ The layer holding the line `line` of the card `name` of the view (`None` : `own`) """
+        """ The layer holding the line `line` of the card `name`, in the view or announced (`None` : `own`) """
         view = self.view(name)
-        if view is None or line not in view.shared: return None
-        key = view.shared[line][0]
-        return layer_of(key) if key is not None else None
+        if view is None: return None
+        if line in view.shared:
+            key = view.shared[line][0]
+            return layer_of(key) if key is not None else None
+        if view.announced is None or line not in view.announced.lines: return None
+        return next((
+            layer.name for layer, store in self.layers
+            if not layer.is_open and name in store.state.cards and line in store.state.cards[name].lines
+        ), None)
 
     def outdated(self):
         """ `[(key, seen, current)]` : the overrides of `own` on a line of a layer changed since (the version it saw, its

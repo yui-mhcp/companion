@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <title>{name}</title>
 
-    <!-- {name} / {icon} / {theme_color} / {accent} / {lang} : filled per deployment by the router (web/__init__.py),
+    <!-- {name} / {icon} / {theme_color} / {accent} / {lang} : filled per deployment by the router (web/router.py),
          like the texts, "t:" and their key in the catalog of its language (web/locales/) -->
     <meta name="theme-color" content="{theme_color}">
     <!-- narrowed to the theme in use by theme-init.js (window.applyTheme) -->
@@ -27,7 +27,16 @@
 
     <!-- the fonts are served (and cached for offline use) by the gateway itself : no third party -->
     <link rel="preload" href="/static/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/css/tokens.css">
+    <link rel="stylesheet" href="/static/css/base.css">
+    <link rel="stylesheet" href="/static/css/components.css">
+    <link rel="stylesheet" href="/static/css/header.css">
+    <link rel="stylesheet" href="/static/css/thread.css">
+    <link rel="stylesheet" href="/static/css/dock.css">
+    <link rel="stylesheet" href="/static/css/panels.css">
+    <link rel="stylesheet" href="/static/css/workshops.css">
+    <link rel="stylesheet" href="/static/css/live.css">
+    <link rel="stylesheet" href="/static/css/avatar.css">
     <style>:root { --brand: {accent}; }</style>
     <!-- the theme of the deployment, if any (static/themes/) : after the accent, which it may redefine -->
     {theme}
@@ -37,6 +46,8 @@
     <script src="/config.js"></script>
     <script src="/locale.js"></script>
     <script src="/static/theme-init.js"></script>
+    <!-- every module of the app, asked at once (web/router.py) -->
+    {modules}
   </head>
   <body>
     <div class="app">
@@ -49,7 +60,7 @@
           <!-- The conversation on screen ; with a room, the switcher opening the list of the conversations
                (a popover : light dismiss, Escape and the focus given back by the browser). -->
           <button type="button" class="switcher" id="switcher" popovertarget="channel-list" aria-controls="channel-list" disabled>
-            <span class="avatar" id="brand-avatar"><img class="brand__avatar" src="{icon}" alt=""></span>
+            <span class="avatar" id="brand-avatar"><img class="brand__avatar" src="{icon}" alt=""><span class="avatar-medallion" id="avatar-medallion"></span></span>
             <span class="brand__text">
               <span class="switcher__line">
                 <span class="brand__name" id="channel-title">{name}</span>
@@ -91,15 +102,21 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
             <span class="menu__label">{t:menu.room_memory}</span>
           </button>
+          <button type="button" class="menu__item" data-action="avatar" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/></svg>
+            <span class="menu__label">{t:avatar.title}</span>
+          </button>
           <button type="button" class="menu__item" data-action="theme">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
             <span class="menu__label">{t:menu.light_theme}</span>
           </button>
           <div class="menu__font" role="group" aria-label="{t:menu.font}">
             <span class="menu__font-label">{t:menu.font}</span>
-            <button type="button" class="menu__font-btn" data-action="fontDown" aria-label="{t:menu.font_down}">A−</button>
-            <span class="menu__font-value" id="font-value">{t:menu.font_value}</span>
-            <button type="button" class="menu__font-btn" data-action="fontUp" aria-label="{t:menu.font_up}">A+</button>
+            <span class="menu__font-steps">
+              <button type="button" class="menu__font-btn" data-action="fontDown" aria-label="{t:menu.font_down}">A−</button>
+              <span class="menu__font-value" id="font-value">{t:menu.font_value}</span>
+              <button type="button" class="menu__font-btn" data-action="fontUp" aria-label="{t:menu.font_up}">A+</button>
+            </span>
           </div>
           <hr class="menu__sep">
           <button type="button" class="menu__item" data-action="rooms" hidden>
@@ -154,12 +171,31 @@
         <div class="live__foot" id="live-foot" hidden></div>
       </aside>
 
+      <!-- The 3D avatar with its decor (views/avatar.js) : beside the thread, or above it. -->
+      <section class="avatar-face" id="avatar-face" aria-label="{t:avatar.region}" hidden>
+        <div class="avatar-tools">
+          <button type="button" class="avatar-tool" data-avatar-action="frame" aria-label="{t:avatar.frame}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/></svg></button>
+          <button type="button" class="avatar-tool" data-avatar-action="settings" aria-label="{t:avatar.settings}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
+          <button type="button" class="avatar-tool" data-avatar-action="reduce" aria-label="{t:avatar.reduce}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button>
+        </div>
+      </section>
+
       <div class="stage__chat">
       <main class="thread" id="thread">
         <div class="thread__inner" id="convo"></div>
       </main>
 
       <footer class="dock">
+        <!-- The 3D avatar cut out, behind the composer (views/avatar.js). -->
+        <div class="avatar-companion" id="avatar-companion">
+          <button type="button" class="avatar-companion__tap" id="avatar-tap" aria-label="{t:avatar.controls}" aria-expanded="false" aria-controls="avatar-tools"></button>
+          <div class="avatar-tools" id="avatar-tools">
+            <button type="button" class="avatar-tool" data-avatar-action="enlarge" aria-label="{t:avatar.enlarge}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+            <button type="button" class="avatar-tool" data-avatar-action="settings" aria-label="{t:avatar.settings}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
+            <button type="button" class="avatar-tool" data-avatar-action="reduce" aria-label="{t:avatar.reduce}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button>
+          </div>
+        </div>
+
         <button type="button" class="jump" id="jump-btn" aria-label="{t:thread.jump}" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
         </button>
@@ -174,7 +210,7 @@
             <button type="button" class="icon-btn" id="attach-btn" aria-label="{t:composer.attach}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
             </button>
-            <!-- accept : set by the composer (the images and the documents of documents.js) -->
+            <!-- accept : set by the composer (the images and the documents of media/documents.js) -->
             <input type="file" id="file-input" accept="image/*" multiple hidden>
             <!-- maxlength : the bound of the bot (protocol MAX_TEXT_LENGTH) -->
             <textarea class="composer__input" id="input" rows="1" enterkeyhint="send" maxlength="16384"
@@ -214,96 +250,8 @@
       </div></div>
     </div>
 
-    <!-- The administration of the memory (admins only, see views/admin.js) : a full-screen panel over the app. -->
-    <section class="admin" id="admin" role="dialog" aria-modal="true" aria-labelledby="admin-title" hidden>
-      <header class="admin__bar">
-        <button type="button" class="icon-btn" id="admin-close" aria-label="{t:admin.close}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="admin__heading">
-          <h1 class="admin__title" id="admin-title">{t:menu.memory}</h1>
-          <span class="admin__status" id="admin-status" aria-live="polite"></span>
-        </div>
-        <button type="button" class="icon-btn" id="admin-refresh" aria-label="{t:common.refresh}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
-        </button>
-      </header>
-      <div class="admin__tabs" role="tablist" aria-label="{t:admin.tabs}">
-        <button type="button" class="admin__tab" role="tab" id="admin-tab-identity" data-tab="identity" aria-controls="admin-body" aria-selected="true">{t:admin.tab_identity}</button>
-        <button type="button" class="admin__tab" role="tab" id="admin-tab-journal" data-tab="journal" aria-controls="admin-body" aria-selected="false" tabindex="-1">{t:admin.tab_journal}</button>
-        <button type="button" class="admin__tab" role="tab" id="admin-tab-conversations" data-tab="conversations" aria-controls="admin-body" aria-selected="false" tabindex="-1">{t:admin.tab_conversations}</button>
-      </div>
-      <div class="admin__tools">
-        <input type="search" class="admin__filter" id="admin-filter" placeholder="{t:admin.filter_hint}" aria-label="{t:admin.filter}" autocomplete="off">
-      </div>
-      <div class="admin__body" id="admin-body" role="tabpanel"></div>
-    </section>
-
-    <!-- The rooms (admins only, see views/rooms.js) : a full-screen panel over the app. -->
-    <section class="admin" id="rooms" role="dialog" aria-modal="true" aria-labelledby="rooms-title" hidden>
-      <header class="admin__bar">
-        <button type="button" class="icon-btn" id="rooms-close" aria-label="{t:rooms.close}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="admin__heading">
-          <h1 class="admin__title" id="rooms-title">{t:rooms.title}</h1>
-          <span class="admin__status" id="rooms-status" aria-live="polite"></span>
-        </div>
-      </header>
-      <div class="admin__body" id="rooms-body"></div>
-    </section>
-
-    <!-- The accounts (admins of the gateway, see views/accounts.js) : a full-screen panel over the app. -->
-    <section class="admin" id="accounts" role="dialog" aria-modal="true" aria-labelledby="accounts-title" hidden>
-      <header class="admin__bar">
-        <button type="button" class="icon-btn" id="accounts-close" aria-label="{t:accounts.close}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="admin__heading">
-          <h1 class="admin__title" id="accounts-title">{t:accounts.title}</h1>
-          <span class="admin__status" id="accounts-status" aria-live="polite"></span>
-        </div>
-        <button type="button" class="icon-btn" id="accounts-refresh" aria-label="{t:common.refresh}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
-        </button>
-      </header>
-      <div class="admin__body" id="accounts-body"></div>
-    </section>
-
-    <!-- The memory of a room (its members, read only, see views/memory.js) : a full-screen panel over the app. -->
-    <section class="admin" id="memory" role="dialog" aria-modal="true" aria-labelledby="memory-title" hidden>
-      <header class="admin__bar">
-        <button type="button" class="icon-btn" id="memory-close" aria-label="{t:memory.close}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="admin__heading">
-          <h1 class="admin__title" id="memory-title">{t:memory.title}</h1>
-          <span class="admin__status" id="memory-status" aria-live="polite"></span>
-        </div>
-        <button type="button" class="icon-btn" id="memory-refresh" aria-label="{t:common.refresh}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
-        </button>
-      </header>
-      <div class="admin__body" id="memory-body"></div>
-    </section>
-
-    <!-- The review of the delivery of a workshop (its approvers, see views/review.js) : a full-screen panel over the app. -->
-    <section class="admin review-panel" id="review" role="dialog" aria-modal="true" aria-labelledby="review-title" hidden>
-      <header class="admin__bar">
-        <button type="button" class="icon-btn" id="review-close" aria-label="{t:review.close}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="admin__heading">
-          <h1 class="admin__title" id="review-title">{t:review.title}</h1>
-          <span class="admin__status" id="review-status" aria-live="polite"></span>
-        </div>
-        <button type="button" class="icon-btn" id="review-refresh" aria-label="{t:review.refresh}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
-        </button>
-      </header>
-      <div class="admin__body" id="review-body"></div>
-      <footer class="review__foot" id="review-foot" hidden></footer>
-    </section>
+    <!-- The settings of the 3D avatar (views/avatar.js). -->
+    <dialog class="sheet avatar-sheet" id="avatar-sheet" aria-labelledby="avatar-title"></dialog>
 
     <!-- An enlarged image of the thread. -->
     <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="{t:common.enlarged_image}" hidden>

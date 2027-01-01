@@ -1,0 +1,265 @@
+/* ── The header : the conversation on screen, its state line, the banner ──── */
+.topbar {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 1rem;
+  padding-top: max(0.55rem, env(safe-area-inset-top));
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  background: var(--bg-blur);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+/* The frame of an avatar of the assistant (the header, the welcome screen) : a theme may decorate it. */
+.avatar { position: relative; display: inline-flex; flex: none; }
+.brand__avatar {
+  width: 2.5rem; height: 2.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.brand__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.brand__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 1.3rem;
+  letter-spacing: 0.01em;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.status__dot {
+  flex: none;
+  width: 0.55rem; height: 0.55rem;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status[data-state="off"] .status__dot { background: transparent; box-shadow: inset 0 0 0 2px var(--text-3); }
+.status[data-state="idle"] .status__dot { background: var(--text-3); }
+.status[data-state="loading"] .status__dot { background: var(--warn); animation: pulse 1.1s ease-in-out infinite; }
+.status[data-state="ready"] .status__dot { background: var(--ok); }
+.status[data-state="error"] .status__dot { background: var(--danger); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+#menu-btn circle { fill: currentColor; stroke: none; }
+
+.banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.45rem 1rem;
+  background: color-mix(in srgb, var(--warn) 18%, var(--bg));
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* ── Menu ─────────────────────────────────────────────────────────────────── */
+.menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: max(0.75rem, env(safe-area-inset-right));
+  width: min(19rem, calc(100vw - 1.5rem));
+  /* views/menu.js measures its top : it scrolls rather than leave the screen */
+  max-height: calc(100dvh - var(--menu-top, 4rem) - 0.35rem - max(0.5rem, env(safe-area-inset-bottom)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: 0 0.8rem 2rem var(--shadow);
+  animation: rise 0.14s ease;
+}
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 48px;
+  padding: min(0.6rem, 13px) 0.75rem;      /* a large text does not need as much room around it */
+  border: none;
+  border-radius: 0.7rem;
+  background: transparent;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+}
+.menu__item svg { color: var(--text-2); }
+.menu__item:hover:not(:disabled), .menu__item:focus-visible { background: var(--surface-3); }
+.menu__item:disabled { opacity: 0.5; }
+.menu__item--danger, .menu__item--danger svg { color: var(--danger); }
+.menu__sep { margin: 0.35rem 0.4rem; border: none; border-top: 1px solid var(--border); }
+
+/* The buttons go under the label rather than squeeze it. */
+.menu__font {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.4rem 0.4rem 0.4rem 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.menu__font-label { flex: 1 0 auto; }
+.menu__font-steps { display: flex; align-items: center; gap: 0.25rem; margin-left: auto; }
+.menu__font-btn {
+  width: 2.3rem; height: 2.3rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  font-weight: 800;
+}
+.menu__font-btn:disabled { opacity: 0.4; }
+.menu__font-value { min-width: 2.8rem; text-align: center; font-size: 0.8rem; color: var(--text-2); }
+
+/* The menu of the header : the decisions of the workshop on screen, before the static items. */
+.menu__extra .menu__item { padding-left: 2.75rem; }
+
+/* ── The conversations : the title of the header and its list ──────────────── */
+/* The title of the header : the conversation on screen ; with a room, the button opening the list. */
+.switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0 0.6rem 0 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  text-align: left;
+  transition: background-color 0.15s ease;
+  isolation: isolate;     /* the decorations of a theme behind the avatar stay above its background */
+}
+.switcher:not(:disabled):hover, .switcher[aria-expanded="true"] { background: var(--surface-2); }
+.topbar:has(.channel-list:popover-open) .switcher { background: var(--surface-2); }
+.switcher:disabled { cursor: default; }
+.switcher__line { display: flex; align-items: center; gap: 0.3rem; min-width: 0; }
+.brand__mark { margin-right: 0.25rem; color: var(--text-3); font-family: var(--font-body); font-weight: 800; }
+.switcher__chev { width: 1rem; height: 1rem; color: var(--text-3); transition: transform 0.15s ease; }
+.switcher.is-static .switcher__chev { display: none; }
+.switcher[aria-expanded="true"] .switcher__chev { transform: rotate(180deg); }
+.topbar:has(.channel-list:popover-open) .switcher__chev { transform: rotate(180deg); }
+/* something waits in another conversation : new messages (the accent), a workshop waiting for a decision (warn) */
+.switcher__badge {
+  flex: none;
+  width: 0.55rem; height: 0.55rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.switcher__badge.is-decision { background: var(--warn); }
+.status[data-state="warn"] .status__dot { background: var(--warn); }
+
+/* The list : under the title, over the thread (a popover in the top layer, placed by views/channels.js). */
+.channel-list {
+  position: fixed;
+  inset: auto;
+  top: var(--list-top, 4rem);
+  left: max(0.75rem, var(--list-left, 0.75rem), env(safe-area-inset-left));
+  z-index: 30;
+  width: min(21rem, calc(100vw - 1.5rem));
+  max-height: min(32rem, calc(100dvh - var(--list-top, 4rem) - 1rem));
+  margin: 0;
+  padding: 0.4rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: 0 0.8rem 2rem var(--shadow);
+}
+/* two rules : a browser without popovers drops a list naming `:popover-open` */
+.channel-list:popover-open { display: flex; flex-direction: column; gap: 0.1rem; animation: rise 0.14s ease; }
+.channel-list:not([popover]) { display: flex; flex-direction: column; gap: 0.1rem; animation: rise 0.14s ease; }
+.channel-list__group {
+  padding: 0.55rem 0.75rem 0.25rem;
+  color: var(--text-3);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.navitem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.4rem;
+  padding: 0.35rem 0.7rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+}
+.navitem:hover, .navitem:focus-visible { background: var(--surface-3); color: var(--text); }
+.navitem[aria-current="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+.navitem[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0.5rem; bottom: 0.5rem;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.navitem__icon { flex: none; display: grid; place-items: center; width: 1.5rem; color: var(--text-3); font-weight: 800; }
+.navitem__icon svg { width: 1rem; height: 1rem; }
+.navitem__avatar { width: 1.5rem; height: 1.5rem; border-radius: 50%; object-fit: cover; }
+.navitem__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navitem.is-unread .navitem__name { color: var(--text); font-weight: 800; }
+.navitem__unread { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent); }
+.navitem.is-locked:not([aria-current="true"]) { opacity: 0.7; }
+/* a workshop : under its channel, a dot of its status */
+.navitem--inner { min-height: 2.1rem; padding-left: 1.6rem; font-size: 0.85rem; font-style: italic; }
+.navitem--inner .tag { font-style: normal; }
+.navitem--inner .navitem__icon::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--accent); }
+.navitem--warn .navitem__icon::before { background: var(--warn); }
+.navitem--ok .navitem__icon::before { background: var(--ok); }
+.navitem--danger .navitem__icon::before { background: var(--danger); }
+.navitem--manage { margin-top: 0.3rem; }
+.navitem--manage::after {
+  content: "";
+  position: absolute;
+  left: 0.4rem; right: 0.4rem; top: -0.2rem;
+  border-top: 1px solid var(--border);
+}
+
+/* ── Phones : the room around the title does not grow with the text ───────── */
+@media (max-width: 480px) {
+  .topbar {
+    gap: min(0.75rem, 15px);
+    padding-left: max(min(1rem, 20px), env(safe-area-inset-left));
+    padding-right: max(min(1rem, 20px), env(safe-area-inset-right));
+  }
+  .topbar .icon-btn { width: min(2.5rem, 50px); height: min(2.5rem, 50px); }
+  .topbar :is(.brand, .switcher) { gap: min(0.7rem, 14px); }
+  .topbar .switcher { padding-right: min(0.6rem, 12px); }
+}

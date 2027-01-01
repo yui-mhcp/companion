@@ -21,9 +21,8 @@
        description, their lines, not numbered : they keep their theme, the model may give them to the numbered
        lines) ; its pointers (to the other cards of its tree) are neither shown nor numbered (they stay), never its children (shown,
        they draw lines that are not theirs) nor its siblings. A card without line themed by itself is not sent to the model (no
-       operation) — but with `merge`, a card whose lines all wait under themes too small to become a sub-card (fewer
-       than `min_lines` lines each) is **merged** : those lines numbered with their current theme, its sub-cards listed
-       (their name and description, never their lines), the model asked for broader themes (`MERGE_TOOLS`) ;
+       operation). `held` : the lines the store written holds, the only ones numbered (`scopes.py`) ; `sorting` :
+       `(numbered, waiting)` given by the caller, the lines numbered whatever their theme (`reorganizer/`) ;
     2. `run(context, model)` : **one** `infer` call whose tool loop is the review — the system prompt
        (`prompts.SYSTEM`, then the `python_tools` section : the task, the stub of `theme`, the rules, the example),
        the query (the card), the program forced (an opened python block), greedy, without reasoning ; a block whose
@@ -48,7 +47,6 @@ from ..writer.prompts import get_prompts as get_writer_prompts
 from ..writer.writer import program_kwargs
 from ..themes import line_theme, theme_slug
 from ..tools.write import SLUG_LENGTH
-from ..store.grouping import MIN_LINES
 from ..store.views import pointer_lines
 from .prompts import get_prompts
 from .toolkit import ThemeToolkit, bare_line
@@ -74,7 +72,7 @@ class ThemeContext:
     query   : str       # the rendered query
     agent   : str       # the name of the agent in the prompts
     agent_given : str = None    # the name given to the agent (`None` : none)
-    merging : bool  = False     # the lines numbered are those of the small themes waiting (see `CardThemer.merge`)
+    version : int   = None      # the version decided (`None` : the one of `card`)
 
 @dataclass
 class ThemeResult:
@@ -91,7 +89,6 @@ class ThemeResult:
     missing : list  = field(default_factory = list)     # the numbers `k` of the lines `Lk` left without theme
     numbered    : int   = 0
     waiting : int   = 0                                 # the number of themes already waiting in the card
-    merge   : bool  = False                             # the card was merged (its small themes numbered)
     model   : str   = None
     prompt_version  : str   = None
     lang    : str   = None
@@ -106,8 +103,7 @@ class ThemeResult:
             'id' : self.unit, 'unit' : self.unit, 'card' : self.card, 'version' : self.version, 't' : self.t,
             'operation' : self.operation.to_record() if self.operation is not None else None,
             'calls' : self.calls, 'problems' : self.problems, 'outputs' : self.outputs, 'overridden' : self.overridden,
-            'missing' : self.missing, 'numbered' : self.numbered, 'waiting' : self.waiting, 'merge' : self.merge,
-            'model' : self.model,
+            'missing' : self.missing, 'numbered' : self.numbered, 'waiting' : self.waiting, 'model' : self.model,
             'prompt_version' : self.prompt_version, 'lang' : self.lang, 'agent' : self.agent, 'latency' : self.latency,
             'n_input_tokens' : self.n_input_tokens, 'n_output_tokens' : self.n_output_tokens
         }
@@ -123,105 +119,78 @@ class CardThemer(MemoryTask):
         Arguments :
             - max_rounds    : the maximal number of executed blocks (the program, then a review on problem)
             - slug_length   : the longest slug of a theme (its name without the name of the card)
-            - merge     : whether a card without line themed by itself, whose themes waiting are too small to become a
-                          sub-card, is merged (see the module docstring) — `False` : not sent to the model
-            - min_lines : the lines from which a theme may become a sub-card (the `min_lines` of the grouping)
             - kwargs    : see `MemoryTask` (`max_new_tokens`, `model`, `lang` : the language of the prompts when the
               memory gives none, `agent_name`)
     """
-    def __init__(self, *, max_new_tokens = 1536, max_rounds = 3, slug_length = SLUG_LENGTH, merge = False,
-                 min_lines = MIN_LINES, ** kwargs):
+    def __init__(self, *, max_new_tokens = 1536, max_rounds = 3, slug_length = SLUG_LENGTH, ** kwargs):
         super().__init__(max_new_tokens = max_new_tokens, ** kwargs)
         if max_rounds < 1: raise ValueError('`max_rounds` must be >= 1, got {}'.format(max_rounds))
         self.max_rounds = max_rounds
         self.slug_length    = slug_length
-        self.merge      = bool(merge)
-        self.min_lines  = min_lines
 
     def __repr__(self):
-        return '<CardThemer max_rounds={} slug_length={} merge={}>'.format(self.max_rounds, self.slug_length, self.merge)
+        return '<CardThemer max_rounds={} slug_length={}>'.format(self.max_rounds, self.slug_length)
 
-    def prompt_version(self, prompts, agent = None, merge = False):
-        """ Digest of the texts, of the tool and of the agent name : what "same prompt" means (`merge` : the prompt of a
-            merge, its texts and `min_lines` included) """
+    def prompt_version(self, prompts, agent = None):
+        """ Digest of the texts, of the tool and of the agent name : what "same prompt" means """
         return self.digest({
-            ** prompts.parts(merge = merge), 'slug_length' : self.slug_length, 'max_rounds' : self.max_rounds,
-            'agent_name' : self.agent_name or agent, ** ({'min_lines' : self.min_lines} if merge else {})
+            ** prompts.parts(), 'slug_length' : self.slug_length, 'max_rounds' : self.max_rounds,
+            'agent_name' : self.agent_name or agent
         })
 
     ##############################
     #           Theme            #
     ##############################
 
-    def job(self, name, store, *, model, lang = None, agent = None):
+    def job(self, name, store, *, model, lang = None, agent = None, holder = None):
         """ The function rethemeing the card `name` of `store` (`ThemeResult`), safe to call from a worker : it reads
             the current state of `store` (replaced as a whole by its commits) """
-        return partial(self.theme, name, store, model = model, lang = lang, agent = agent)
+        return partial(self.theme, name, store, model = model, lang = lang, agent = agent, holder = holder)
 
-    def theme(self, name, store, *, model, lang = None, agent = None):
-        """ The `ThemeResult` of the card `name` of `store` (`None` : the card is gone) """
+    def theme(self, name, store, *, model, lang = None, agent = None, holder = None):
+        """ The `ThemeResult` of the card `name` of `store` (`None` : the card is gone) — `holder` : the store written
+            (default : `store`), whose lines only are rethemed and whose version of the card is decided """
         state   = store.state
-        if name not in state.cards: return None
-        context = self.context(name, state, lang = lang, agent = agent)
+        written = holder.state.cards.get(name, None) if holder is not None else state.cards.get(name, None)
+        if name not in state.cards or written is None: return None
+        context = self.context(name, state, lang = lang, agent = agent, held = written.lines if holder is not None else None)
+        context.version = written.version
         return self.run(context, model)
 
-    def context(self, name, state, *, lang = None, agent = None):
-        """ The `ThemeContext` of the card `name` of `state` (see the module docstring) """
+    def context(self, name, state, *, lang = None, agent = None, held = None, sorting = None):
+        """ The `ThemeContext` of the card `name` of `state` (see the module docstring for `held` and `sorting`) """
         prompts = get_prompts(lang or self.lang)
         names   = get_writer_prompts(prompts.lang, agent = self.agent_name or agent)
         card    = state.cards[name]
         display = names.display(name)
         pointers = set(pointer_lines(card, state, names))
-        numbered, waiting = [], {}
-        for i, line in enumerate(card.lines):
+        numbered, waiting = sorting if sorting is not None else ([], {})
+        for i, line in enumerate(card.lines) if sorting is None else ():
             if i in pointers: continue
             theme = line_theme(line)
             if theme is None or theme == '#' + display:
-                numbered.append(i)
+                if held is None or line in held: numbered.append(i)
             elif theme_slug(theme[1 :], display):
                 waiting.setdefault(theme[1 :], []).append(i)
 
-        merging = self.merge and not numbered and any(len(indices) < self.min_lines for indices in waiting.values())
-        if merging:
-            numbered = sorted(i for indices in waiting.values() if len(indices) < self.min_lines for i in indices)
-            waiting  = {theme : indices for theme, indices in waiting.items() if len(indices) >= self.min_lines}
-            lines    = '\n'.join(prompts.merge_line.format(
-                k = k, theme = theme_slug(line_theme(card.lines[i])[1 :], display), line = bare_line(card.lines[i])
-            ) for k, i in enumerate(numbered, start = 1))
-        else:
-            lines    = '\n'.join(
-                prompts.line.format(k = k, line = bare_line(card.lines[i])) for k, i in enumerate(numbered, start = 1)
-            )
-        existing = prompts.waiting.format(themes = '\n'.join(
-            _waiting_block(prompts, card, display, theme, indices) for theme, indices in waiting.items()
-        )) if waiting else ''
-        if merging:
-            children = sorted(state.children(name), key = lambda child: child.name)
-            query    = prompts.merge_query.format(
-                name = display, description = card.description, n = len(numbered), max_name = self.slug_length,
-                lines = lines, waiting = existing, children = prompts.children.format(children = '\n'.join(
-                    prompts.child.format(
-                        name = theme_slug(names.display(child.name), display) or names.display(child.name),
-                        description = child.description
-                    ) for child in children
-                )) if children else ''
-            )
-        else:
-            query    = prompts.query.format(
-                name = display, description = card.description, n = len(numbered), max_name = self.slug_length,
-                lines = lines, waiting = existing
-            )
+        query = prompts.query.format(
+            name = display, description = card.description, n = len(numbered), max_name = self.slug_length,
+            lines = '\n'.join(prompts.line.format(k = k, line = bare_line(card.lines[i])) for k, i in enumerate(numbered, start = 1)),
+            waiting = prompts.waiting.format(themes = '\n'.join(
+                _waiting_block(prompts, card, display, theme, indices) for theme, indices in waiting.items()
+            )) if waiting else ''
+        )
         return ThemeContext(
             card = card, display = display, root = names.display(state.root_of(name)), numbered = numbered,
             waiting = waiting, prompts = prompts, query = query,
-            agent = self.get_agent(agent), agent_given = self.agent_name or agent, merging = merging
+            agent = self.get_agent(agent), agent_given = self.agent_name or agent
         )
 
     def toolkit(self, context):
         return ThemeToolkit(
             context.card, display = context.display, root = context.root, numbered = context.numbered,
             prompts = context.prompts, slug_length = self.slug_length, max_rounds = self.max_rounds,
-            waiting = {theme : len(indices) for theme, indices in context.waiting.items()}, merge = context.merging
+            waiting = {theme : len(indices) for theme, indices in context.waiting.items()}
         )
 
     def run(self, context, model):
@@ -231,6 +200,7 @@ class CardThemer(MemoryTask):
         prompts = context.prompts
         toolkit = self.toolkit(context)
         card    = context.card
+        version = context.version if context.version is not None else card.version
 
         # nothing to retheme : every line of the card already has a finer theme
         output = {} if not context.numbered else self.infer(
@@ -243,9 +213,9 @@ class CardThemer(MemoryTask):
         )
         _, overridden = toolkit.assignment()
         result = ThemeResult(
-            unit    = theme_key(card.name, card.version),
+            unit    = theme_key(card.name, version),
             card    = card.name,
-            version = card.version,
+            version = version,
             t       = card.updated,
             operation   = toolkit.operation(card.name),
             calls   = list(toolkit.calls),
@@ -255,9 +225,8 @@ class CardThemer(MemoryTask):
             missing = toolkit.missing(),
             numbered    = len(context.numbered),
             waiting = len(context.waiting),
-            merge   = context.merging,
             model   = getattr(model, 'name', None),
-            prompt_version  = self.prompt_version(prompts, context.agent_given, merge = context.merging),
+            prompt_version  = self.prompt_version(prompts, context.agent_given),
             lang    = prompts.lang,
             agent   = context.agent_given,
             latency = output.get('latency', None),
@@ -272,10 +241,7 @@ class CardThemer(MemoryTask):
         return result
 
     def get_config(self):
-        return {
-            ** super().get_config(), 'max_rounds' : self.max_rounds, 'slug_length' : self.slug_length, 'merge' : self.merge,
-            'min_lines' : self.min_lines
-        }
+        return {** super().get_config(), 'max_rounds' : self.max_rounds, 'slug_length' : self.slug_length}
 
 def _waiting_block(prompts, card, display, theme, indices):
     """ A theme waiting in the card as the query shows it : its slug, its description, its lines (not numbered) """

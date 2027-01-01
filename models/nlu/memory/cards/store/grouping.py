@@ -26,16 +26,15 @@
           A pinned card is measured without its pointers (`Grouping.measured`), as the reader renders it.
 
     A group moves the lines **word for word** (their theme already names the target), never a pointer line whatever its
-    theme. A pointer line (`group_pointer`) takes the place of the first line moved when the card names the target nowhere
-    else. A new target is a child of the
-    card, described by the description waiting in the card for its theme (`Card.themes`), else by a template
+    theme. A pointer line (`group_pointer`) takes the place of the first line moved to a descendant of the card, when the
+    card names it nowhere else (a cousin is named by its own parent). A new target is a child of the card, described by the description waiting in the card for its theme (`Card.themes`), else by a template
     (`group_description`). The topic of a pointer or of a description takes the accents of the lines of the target
     (`methode` -> « méthode »). The descriptions of the themes no line has anymore are forgotten (`prune_themes`).
 
     The **pointers** (`point_children`) : a card names each of its children — a child created by a `write`, or whose
     pointer was erased, gets a pointer line appended to its parent. A card « names » a sub-card when one of its lines
     holds its name as a word, never as a theme. The pointers of a card (`pointer_lines`) are its lines naming another
-    card of its tree, never one of its ancestors : a child, or the deeper card or the cousin a group routed its lines to.
+    card of its tree, never one of its ancestors : a child, a deeper card, or a cousin a line names.
 
     Journaled as `group` operations : recomputed when a unit is committed again, never replayed from a record.
 """
@@ -79,6 +78,8 @@ class Grouping:
             - movable   : `(card name, line) -> bool`, the lines the grouping may move (`None` : all) — a composite
                           store moves the lines it owns only (`space/space.py`) : the others stay in their card,
                           neither routed nor counted in a theme
+            - compact   : `(card, state) -> [lines]`, the lines of a card as they are rendered (its pointers compacted, see
+                          `compact.py`), `None` : its lines
     """
     count   : Callable
     cap     : Callable
@@ -87,6 +88,7 @@ class Grouping:
     group_ratio : float = GROUP_RATIO
     owner   : Callable  = None
     movable : Callable  = None
+    compact : Callable  = None
 
     def can_move(self, name, line):
         """ Whether the line `line` of the card `name` may be moved by the grouping """
@@ -97,7 +99,7 @@ class Grouping:
 
     def size(self, card, state = None):
         """ The tokens of `card` against its cap (its `measured` lines) """
-        return self.tokens(measured(card, state))
+        return self.tokens(measured(card, state, self.compact))
 
     def target(self, card):
         """ The size a card over its cap is grouped down to (`None` : no cap) """
@@ -175,7 +177,8 @@ def group(state, name, target, grouping, *, prompts, t, source):
     texts   = moved + (existing.lines if existing is not None else [])
 
     pointer = None
-    if target not in ancestors(state, name) and not names_card(card, target, prompts, exclude = moved):
+    is_below = existing is None or name in ancestors(state, target)
+    if is_below and not names_card(card, target, prompts, exclude = moved):
         parent = existing.parent if existing is not None and existing.parent else name
         pointer = pointer_line(target, name, parent, prompts, texts)
 
@@ -257,10 +260,12 @@ def ancestors(state, name):
         card = state.cards.get(card.parent, None)
     return result
 
-def measured(card, state = None):
+def measured(card, state = None, compact = None):
     """ The lines of `card` its cap is measured on : every line, but the pointers of a pinned card (never rendered by the
-        reader : the index lists its children) """
-    if state is None or card.name not in pinned_names(): return list(card.lines)
+        reader : the index lists its children) — `compact` : `(card, state) -> [lines]`, the rendering of the pointers of
+        the other cards """
+    if state is None: return list(card.lines)
+    if card.name not in pinned_names(): return compact(card, state) if compact is not None else list(card.lines)
     pointers = set(pointer_lines(card, state))
     return [line for i, line in enumerate(card.lines) if i not in pointers]
 

@@ -192,7 +192,7 @@ def test_a_described_channel_gives_the_description_of_its_conversation(tmp_path)
     assert 'description' not in feature.prepare_config('hi', 'u', 'c1', attachments = {})
 
     path = tmp_path / 'channels.json'
-    path.write_text('{"42" : "discussion générale"}')
+    path.write_text('{"42" : "discussion générale"}', encoding = 'utf-8')
     assert _feature(channels = str(path)).tables.channels == {'42' : 'discussion générale'}
     with pytest.raises(ValueError):
         _feature(channels = {'room' : ''})

@@ -61,7 +61,7 @@ class GE2ELoss(keras.losses.Loss):
         )
     
     def contrast_loss(self, ids, similarity_matrix):
-        ids = K.one_hot(ids, depth = K.shape(similarity_matrix)[1])
+        ids = K.one_hot(ids, K.shape(similarity_matrix)[1])
         return K.binary_crossentropy(
             ids, similarity_matrix, from_logits = True
         )
@@ -140,7 +140,8 @@ class GE2ELoss(keras.losses.Loss):
             xx = _einsum_matmul(embeddings, embeddings)
             yy = _einsum_matmul(centroids, centroids)
             xy = _einsum_matmul(embeddings, centroids)
-            return - K.sqrt(xx - 2 * xy + yy)
+            # `epsilon` : a rounding error may give a negative value, and the gradient of `sqrt` is infinite at 0
+            return - K.sqrt(K.maximum(xx - 2 * xy + yy, keras.config.epsilon()))
         elif distance_metric == 'cosine':
             return _einsum_matmul(
                 K.divide_no_nan(embeddings, K.norm(embeddings, axis = -1, keepdims = True)),

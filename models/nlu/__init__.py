@@ -9,6 +9,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from functools import partial
+
+from runtimes import Runtime
 from utils import setup_environment
 from utils.generic_utils import import_submodules
 from ..core import BaseModel
@@ -28,7 +31,7 @@ def get_model(model):
     
     return model
 
-def stream(stream, *, model, templates = None, preload = None, tool_packages = None, ** kwargs):
+def stream(stream, *, model, templates = None, preload = None, tool_packages = None, on_progress = None, ** kwargs):
     """
         The entry point of a LLM sub-process :
             - `templates` (a path or a list of paths of prompt templates, e.g. the persona of an
@@ -38,7 +41,9 @@ def stream(stream, *, model, templates = None, preload = None, tool_packages = N
             - `preload` (a name or a list of names of registered models, e.g. the embedders of
               the memory layer) are loaded before it as well : a runtime that sizes its cache on
               the free GPU memory (TRT-LLM) leaves them their room, and the memories reuse these
-              instances (`get_pretrained` keeps one per name)
+              instances (`get_pretrained` keeps one per name) ;
+            - `on_progress(stage, done, total, step = …, steps = …)` is called while the models are loaded (see
+              `Runtime.on_progress`) : each of them, the preloaded ones first, is a step (from 1)
 
         The process is dedicated to the model : it exits when the engine of the model dies
         (`BaseLLM.stream(exit_on_engine_failure = True)`), so that its owner loads it again
@@ -54,10 +59,10 @@ def stream(stream, *, model, templates = None, preload = None, tool_packages = N
 
         register_packages(tool_packages)
 
-    if preload:
-        from models import get_pretrained
-
-        for name in [preload] if isinstance(preload, str) else preload: get_pretrained(name)
+    names = [* ([preload] if isinstance(preload, str) else preload or ()), model]
+    for step, name in enumerate(names, start = 1):
+        if on_progress is not None: Runtime.on_progress = partial(on_progress, step = step, steps = len(names))
+        model = get_model(name)
 
     kwargs.setdefault('exit_on_engine_failure', True)
-    return get_model(model).stream(stream, ** kwargs)
+    return model.stream(stream, ** kwargs)

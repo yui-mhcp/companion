@@ -9,7 +9,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-""" The connection of the PWA (`web/static/js/transport.js`), run by node on a fake clock, socket and gateway : a socket that
+""" The connection of the PWA (`web/static/js/net/transport.js`), run by node on a fake clock, socket and gateway : a socket that
 died without its `close` event is replaced — once the page was suspended, or when the bot stays silent after a message it
 must acknowledge —, a healthy one never is. """
 
@@ -61,7 +61,7 @@ const sleep = (ms) => { now += ms; };
 const show = async (visible) => { document.hidden = !visible; listeners.visibilitychange(); await settled(); };
 const hear = (socket, message) => socket.onmessage({ data: JSON.stringify(message) });
 
-const { Transport } = await import("./transport.js");
+const { Transport } = await import("./net/transport.js");
 const heard = [];
 const transport = new Transport({ onStatus() {}, onMessage: (m) => heard.push(m.type), onClose: () => { closed++; } });
 transport.start();
@@ -73,7 +73,9 @@ const out = {};
 
 @pytest.fixture
 def play(tmp_path):
-    for name in ('transport.js', 'protocol.js'): shutil.copy(os.path.join(STATIC_DIR, 'js', name), tmp_path / name)
+    for name in ('net/transport.js', 'net/protocol.js', 'core/http.js'):
+        (tmp_path / name).parent.mkdir(exist_ok = True)
+        shutil.copy(os.path.join(STATIC_DIR, 'js', name), tmp_path / name)
     (tmp_path / 'package.json').write_text('{"type" : "module"}')
 
     def run(scenario):

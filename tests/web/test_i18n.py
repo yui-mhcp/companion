@@ -101,7 +101,7 @@ def test_every_text_used_exists_and_every_text_is_used():
     texts = _flat(Locale().texts)
     keys, sections = _used()
 
-    named = {key for key in keys if key not in sections and not key.endswith('.html')}
+    named = {key for key in keys if key not in sections and not key.endswith(('.html', '.json'))}
     assert named <= set(texts), sorted(named - set(texts))
     unused = {key for key in texts if key not in keys and not any(key.startswith(s + '.') for s in sections)}
     assert not unused, sorted(unused)

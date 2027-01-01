@@ -39,9 +39,11 @@ from ..admission import MemoryAdmissionError
 from ..base_memory import Memory
 from ..utils import TokenCounter, dates, embed_texts, embedder_key, last_user_metadata, resolve_embedder, turn_agent
 from .card import AGENT, USER
+from .compact import NONE, compact_lines, resolve_compact
 from .family import family_of
 from .options import resolve_options
-from .store.grouping import GROUP_RATIO, MIN_LINES, Grouping
+from .store.grouping import GROUP_RATIO, MIN_LINES, Grouping, measured
+from .scopes import layer_scope, own_scope
 from .special import get_special, pinned_names
 from .space import CardSpace, LayerSet
 from .placement import DEFAULT_STORE, CardPlacement
@@ -84,6 +86,9 @@ class CardMemoryBase(Memory):
             - card_max_tokens   : the cap of the other cards, `None` : no cap
             - grouping  : the grouping of the themes (`dict` overriding `GROUPING`)
             - views     : the views of the long cards (`dict` overriding `VIEWS`, a `None` budget : the whole card)
+            - compact   : the sub-cards named together on a single line, `{index, pointers}` : a mode for the index and one for
+              the pointers of a card, among `none`, `plain` (those whose description only repeats their name) and `all`
+              (`compact.py`), or one mode for both. The caps are measured so, the writing passes read every line
             - store / owner / groups / layers / publish : the placement (see `placement.py`)
             - kwargs    : see `Memory`
     """
@@ -93,8 +98,8 @@ class CardMemoryBase(Memory):
     )
 
     def __init__(self, conv, session, *, embedder = None, seed = None, pinned_max_tokens = PINNED_MAX_TOKENS,
-                 card_max_tokens = CARD_MAX_TOKENS, grouping = None, views = None, store = DEFAULT_STORE, owner = None,
-                 groups = False, layers = None, publish = None, ** kwargs):
+                 card_max_tokens = CARD_MAX_TOKENS, grouping = None, views = None, compact = None,
+                 store = DEFAULT_STORE, owner = None, groups = False, layers = None, publish = None, ** kwargs):
         super().__init__(conv, session, ** kwargs)
         self.writer     = None                  # the `CardWriter` of the writer face (`None` : nothing is written)
         self.writer_kwargs  = None              # its kwargs, the defaults of the other background tasks
@@ -119,6 +124,7 @@ class CardMemoryBase(Memory):
         self.card_max_tokens    = card_max_tokens
         self.grouping_options   = resolve_options('grouping', grouping, GROUPING)
         self.views      = resolve_options('views', views, VIEWS)
+        self.compact    = resolve_compact(compact)
 
         # the speakers of the last turn
         self.lang       = None
@@ -126,7 +132,7 @@ class CardMemoryBase(Memory):
         self.agent      = None
 
         self._counter   = None
-        self._sizes     = {}                    # `{(name, version, length) : tokens}` (`card_tokens`)
+        self._sizes     = {}                    # `{key : tokens}` (`card_tokens`)
         self._save_index    = False             # the index is saved at the end of a session close
 
         if seed: self._seed(seed)
@@ -152,6 +158,20 @@ class CardMemoryBase(Memory):
     def is_group(self):
         """ Whether the conversation is a room (its declared `kind`, never the participants of a session) """
         return bool(getattr(self.conv, 'is_group', False))
+
+    @property
+    def writes_layers(self):
+        """ Whether the conversation may write the shared layers : it publishes into them (its gate neither switched off
+            nor in a dry run) and, under `exclusive`, it holds the agent """
+        publish = self.placement.publish
+        if not self.layers or publish is None or publish['gate'] is False or not self.placement.is_publisher(self.conv): return False
+        if (publish['gate'] or {}).get('dry_run', False): return False
+        return not self.placement.is_exclusive(self.conv) or self.layer_set.occupant == str(self.conv.id)
+
+    @property
+    def handing_over(self):
+        """ Whether the agent is being handed over to another conversation (nothing long may start) """
+        return False
 
     @property
     def writes_session(self):
@@ -216,24 +236,31 @@ class CardMemoryBase(Memory):
             return family.cap if family.cap is not None else self.card_max_tokens
         return card_cap(card, pinned_max_tokens = self.pinned_max_tokens, card_max_tokens = self.card_max_tokens)
 
-    def card_tokens(self, card):
-        """ The tokens of the lines of `card` (cached per version) """
-        key = (card.name, card.version, len(card.content))
+    def rendered_lines(self, card, state):
+        """ The lines of `card` of `state` as the agent reads them : its pointers compacted (`compact`) """
+        return compact_lines(card, state, self.text_lang, mode = self.compact['pointers'])
+
+    def card_tokens(self, card, state):
+        """ The tokens of the lines of `card` of `state` its cap is measured on, as they are rendered (`grouping.measured`,
+            cached per version and rendering) """
+        lines = measured(card, state, self.rendered_lines)
+        text  = '\n'.join(lines)
+        key   = (card.name, card.version, len(card.content), len(lines), len(text))
         if key not in self._sizes:
             if len(self._sizes) > 4096: self._sizes.clear()
-            self._sizes[key] = self.token_counter().count_text('\n'.join(card.lines))
+            self._sizes[key] = self.token_counter().count_text(text)
         return self._sizes[key]
 
     def over_cap(self, state = None):
-        """ `{name : tokens}` : the cards of `state` (default : `store.own`) neither pinned nor special over their cap,
-            in state order """
-        state  = state if state is not None else self.store.own.state
+        """ `{name : tokens}` : the cards of `state` (default : the view of the conversation, its lines and those of the
+            layers) over their cap, in state order — the pinned cards too, never the other special ones """
+        state  = state if state is not None else self.store.state
         result = {}
         for card in state.cards.values():
-            if get_special(card.name) is not None or not card.lines: continue
+            if not card.lines or (get_special(card.name) is not None and card.name not in pinned_names()): continue
             cap = self.card_cap(card)
             if cap is None: continue
-            tokens = self.card_tokens(card)
+            tokens = self.card_tokens(card, state)
             if tokens > cap: result[card.name] = tokens
         return result
 
@@ -242,8 +269,18 @@ class CardMemoryBase(Memory):
         options = self.grouping_options
         return Grouping(
             count = self.token_counter().count_text, cap = self.card_cap, user_name = user_name,
-            min_lines = options['min_lines'], group_ratio = options['group_ratio'], owner = owner
+            min_lines = options['min_lines'], group_ratio = options['group_ratio'], owner = owner,
+            compact = self.rendered_lines
         )
+
+    def write_scopes(self):
+        """ The `WriteScope`s of a reorganization of the cards, in order : the layers the conversation may write
+            (`writes_layers`), then its own lines (see `scopes.py`) """
+        scopes = [
+            layer_scope(self.store, layer, store, over = self.over_cap, size = self.card_tokens, grouping = self.grouping)
+            for layer, store in self.store.layers
+        ] if self.writes_layers else []
+        return scopes + [own_scope(self.store, over = self.over_cap, grouping = self.grouping)]
 
     ##############################
     #           Index            #
@@ -361,6 +398,15 @@ class CardMemoryBase(Memory):
         """ `(group, max_lines)` : the quota of the lines of the card `name` in the prefetch (`None` : none) """
         return None
 
+    def relieved(self, name, store):
+        """ The time of the last version of the card `name` of `store` (a store written) a pass after the rethemer brought back under its cap (`None` :
+            none) """
+        return None
+
+    def reorganize_blocked(self, name):
+        """ Whether the card `name` may not be reorganized now (see `reorganizer/face.py`) """
+        return self.theme_blocked(name)
+
     def theme_blocked(self, name):
         """ Whether the card `name` may not be rethemed now """
         return False
@@ -448,6 +494,7 @@ class CardMemoryBase(Memory):
             'card_max_tokens'   : self.card_max_tokens,
             'grouping'  : dict(self.grouping_options),
             'views'     : dict(self.views),
+            ** ({'compact' : dict(self.compact)} if set(self.compact.values()) != {NONE} else {}),
             ** self.placement.get_config()
         }
 

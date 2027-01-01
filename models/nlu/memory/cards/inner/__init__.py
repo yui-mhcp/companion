@@ -15,6 +15,7 @@
         - `families.py` : the families of cards the tools opening an inner conversation declare to the agent (its
                           registry)
         - `prompts.py`  : the texts of the writing pass of an inner conversation (the prompt task `cards_inner`)
+        - `render.py`   : the entry of the index standing for a family, its listing
         - `face.py`     : `CardMemoryInner`, the face of the `cards` memory (the families of the inner conversations,
           the cards of an inner conversation in the store of its parent, its writing pass)
 """

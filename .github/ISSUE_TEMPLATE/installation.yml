@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for trying `companion` ! :yum: A report is useful even when everything worked, as it has only been tested on Linux with an NVIDIA GPU.
+        Thank you for trying `companion` ! :yum: A report is useful even when everything worked, as it has only been tested on Linux and on Windows 10, with NVIDIA GPUs.
 
         This page is public : please remove your name, your paths and your conversations from what you paste.
   - type: dropdown
@@ -43,7 +43,7 @@ body:
     id: versions
     attributes:
       label: The versions of companion and llama.cpp
-      placeholder: "companion 0.1.0, llama.cpp b13604"
+      placeholder: "companion 0.2.0, llama.cpp b13604"
   - type: input
     id: config
     attributes:

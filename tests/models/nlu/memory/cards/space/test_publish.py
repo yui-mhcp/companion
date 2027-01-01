@@ -20,10 +20,14 @@ import pytest
 
 from models.nlu.conversations import Conversation
 from models.nlu.memory.cards import CardStore
+from models.nlu.memory.cards.card import Operation
+from models.nlu.memory.cards.store.grouping import Grouping
 from models.nlu.memory.cards.space import (
     ADD, HIDE, REMOVE, REPLACE, SHARE_UNIT, SHOW, CardSpace, Layer, LayerSet, Move, describe, edit_layer, layer_events,
     line_origins, publish, publisher, retract, unpublish, withdraw, withdrawable
 )
+
+from .._helpers import PROMPTS
 
 LAYERS  = [Layer('public'), Layer('protected', access = 'announced')]
 AGENT   = {'name' : 'agent', 'kind' : 'identity', 'description' : 'Totoro', 'content' : "- Aime l'automne. #totoro"}
@@ -208,3 +212,22 @@ def test_the_write_of_an_admin_keeps_the_ids(agent):
     edit_layer(store, 'agent', old = "- Aime l'automne et l'hiver. #totoro", unit = 'admin:3', t = 3.)
     assert [(e['op'], e['key']) for e in layer_events(store, 'public')] == [(ADD, 'public:S1'), (REPLACE, 'public:S1'), (REMOVE, 'public:S1')]
     assert os.path.basename(os.path.dirname(store.path)) == 'layers'
+
+def test_a_line_rethemed_then_grouped_is_still_the_one_published(agent):
+    """ Its key, its origin (it may be withdrawn, retracted) and the journal of its layer : a theme is no change """
+    a = _space(agent)
+    lines = ["- Aime l'automne {}. #totoro".format(i) for i in range(3)]
+    _own(a, 'agent', '\n'.join(lines), kind = 'identity')
+    keys  = set(publish(a, [Move('agent', line, 'public') for line in lines], unit = 'gate:1', t = 20., conv_id = 'a'))
+    layer = a.layers[0][1]
+    theme = Operation(op = 'theme', target = 'agent', rank = 0, data = {
+        'name' : 'agent', 'lines' : [[line.split(' #')[0], 'totoro-automne'] for line in lines], 'themes' : {}
+    })
+    rules = Grouping(count = lambda text: len(text.split()), cap = lambda card: 1, min_lines = 3)
+    layer.commit([theme], unit = 'theme:1', t = 30., base = layer.state, prompts = PROMPTS, shown = {}, grouping = rules)
+    moved = layer.get('totoro-automne')
+    assert {'public:' + line_id for line_id, _ in moved.ids.values()} == keys and a.get('totoro-automne').lines == moved.lines
+    assert [event['op'] for event in layer_events(layer, 'public') if 'fiche' not in str(event)] == [ADD] * 3
+    assert {line_origins(layer, 'public')[key] for key in keys} == {'a'} and keys <= set(withdrawable(layer, 'public'))
+    assert withdraw(a, sorted(keys)[0], unit = 'gate:2', t = 40., conv_id = 'a', directory = agent, reason = 'seal')
+    assert len(layer.get('totoro-automne').lines) == 2 and len(a.get('totoro-automne').lines) == 3

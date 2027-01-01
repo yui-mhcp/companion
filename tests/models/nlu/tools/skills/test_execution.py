@@ -22,7 +22,9 @@ import pytest
 from models.nlu.tools.skills import RUNNER, SkillRunner
 from models.nlu.tools.skills.execution import read_secrets
 
-from ._helpers import write_skill
+from ._helpers import runs_skills, write_skill
+
+pytestmark  = runs_skills
 
 SECRET_CODE = '''
 import os

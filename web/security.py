@@ -10,7 +10,7 @@
 # limitations under the License.
 
 """
-    The policy of the pages of the PWA, whatever serves them : the gateway (`web/gateway.py`) or the bot itself on a single
+    The policy of the pages of the PWA, whatever serves them : the gateway (`web/gateway/`) or the bot itself on a single
     machine (`web/local.py`). Standard library only.
 """
 

@@ -23,6 +23,9 @@
     The queue is **derived from the store** (the cards over their cap, see `CardMemoryBase.over_cap`) : nothing else
     is logged. In memory : the cards in flight (`claim` / `release` : a card is rethemed by one job at a time, whatever
     the conversation).
+
+    A layer has its own log, in its folder (`{layers}/{name}/themes/`). A pass with the same life (a queue derived from
+    the store, a decision per version) subclasses it with its own `folder` (`reorganizer/log.py`).
 """
 
 import os
@@ -47,6 +50,8 @@ class ThemeLog:
         Arguments :
             - path  : the directory of its log (`{store}/themes`), `None` : in memory
     """
+    folder  = THEMES_DIR
+
     def __init__(self, path = None):
         self.path   = path
         self.lock   = threading.RLock()
@@ -64,13 +69,19 @@ class ThemeLog:
         """ The last decision on the card `name` (`None` : none) """
         with self.lock: return self._last.get(name, None)
 
-    def due(self, name, key, tokens, growth = GROWTH):
+    def in_flight(self, name):
+        """ Whether a job works on the card `name` """
+        with self.lock: return name in self._inflight
+
+    def due(self, name, key, tokens, growth = GROWTH, relieved = None):
         """ Whether the card `name` (its version `key`, `tokens` long) is due a rethemer : not in flight, not decided
-            at this version, and not `unthemable` unless it has grown by `growth` since """
+            at this version, and not `unthemable` unless it has grown by `growth` since — or unless another pass brought
+            it back under its cap since (`relieved` : the time of the version that pass read) """
         with self.lock:
             if name in self._inflight or key in self.decisions: return False
             last = self._last.get(name, None)
             if last is not None and last.get('outcome', None) == UNTHEMABLE:
+                if relieved is not None and (last.get('t', None) or 0.) <= relieved: return True
                 return tokens >= growth * (last.get('tokens_after', None) or 0)
             return True
 
@@ -105,9 +116,9 @@ class ThemeLog:
         """ The log of the agent of `store` (one instance per directory of store), a new in-memory one for an
             in-memory store (one per conversation, like it) """
         if store.path is None: return cls(None)
-        key = os.path.abspath(store.path)
+        key = (cls.folder, os.path.abspath(store.path))
         with _logs_lock:
-            if key not in _logs: _logs[key] = cls(os.path.join(store.path, THEMES_DIR))
+            if key not in _logs: _logs[key] = cls(os.path.join(store.path, cls.folder))
             return _logs[key]
 
     @classmethod
@@ -115,5 +126,5 @@ class ThemeLog:
         """ Forgets the log of `store` (persisted first) """
         if store.path is None: return
         with _logs_lock:
-            log = _logs.pop(os.path.abspath(store.path), None)
+            log = _logs.pop((cls.folder, os.path.abspath(store.path)), None)
         if log is not None: log.save()

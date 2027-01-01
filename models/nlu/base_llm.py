@@ -1422,8 +1422,9 @@ class BaseLLM(TextModelMixin, BaseModel):
             call, and the calls of the pass are extracted from its text (`extract_round`) : the
             `pending_round` executed by `_run_tools`.
 
-            `turn.latency` (the measured inference time, apart from the clock of the turn) and the
-            token counts are accumulated over the passes
+            `turn.latency` (the measured inference time, apart from the clock of the turn), the
+            token counts and the record of the repetition guard (`_record_guard`) are accumulated over
+            the passes
         """
         if turn.aborted: return
 
@@ -1494,6 +1495,7 @@ class BaseLLM(TextModelMixin, BaseModel):
         n_tokens = _count_tokens(out)
         if n_tokens is not None:
             turn.n_output_tokens = (turn.n_output_tokens or 0) + n_tokens
+        self._record_guard(turn, config.get('logits_processors', None), out)
 
         # why the pass ended : cut by its generation budget, unless it ends with calls to execute
         turn.finish_reason = _finish_reason(stream)
@@ -2941,6 +2943,15 @@ class BaseLLM(TextModelMixin, BaseModel):
             ** config
         )
         return guard if guard.active else None
+
+    def _record_guard(self, turn, guard, out):
+        """ Records what the `guard` of a pass did on its output `out` (`RepetitionGuard.measure`, a few ms on CPU), for
+            the answer metadata : never raises (a missing record must not break a complete generation) """
+        if not isinstance(guard, RepetitionGuard): return
+        try:
+            turn.add_guard_record(guard.measure(flatten_ids(out)))
+        except Exception as e:
+            logger.warning('[LLM] The repetition guard of the pass could not be measured : {}'.format(e))
 
     def _turn_lang(self, turn):
         """ The language of the texts of `turn` (its `lang`, else the model's) """

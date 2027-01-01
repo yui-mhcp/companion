@@ -12,6 +12,7 @@
 """ Tests for the API served by :class:`bots.platforms.web.WebPlatform` (`/health`, `WS /events`), and its server. """
 
 import json
+import time
 import asyncio
 
 import numpy as np
@@ -545,6 +546,8 @@ def test_a_new_session_empties_the_snapshot(tmp_path, asserts):
             _recv(ws)
             _send_text(ws, 'hi', 'e1')
             _recv_until(ws, _is_final)
+            # longer than the precision of the clock of Windows
+            time.sleep(0.03)
             ws.send_text(json.dumps({'type' : 'control', 'action' : 'new_session'}))
             _recv_until(ws, lambda m: m['type'] == 'notice')
 

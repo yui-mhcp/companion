@@ -23,6 +23,9 @@
     The **themes** ending the lines (`#totoro-tenues`, `memory.cards.themes`) are not scored : the lines are
     read without them (`lines_of`), and a probe on a card covers its sub-cards — the lines of a theme
     grouped at the commit (`memory.cards.store.grouping`, `WrittenState.family`).
+
+    With shared layers, the journal is the one of the conversation only : a line the gate publishes leaves it for its
+    layer, while the agent still reads it. `journal` keeps such a line in its card (`with_published`).
 """
 
 import re
@@ -35,6 +38,8 @@ SEED    = 'seed'
 GROUP   = 'group'
 # the theme ending a line (`memory.cards.themes.THEME_RE`)
 _THEME  = re.compile(r'[ \t]+#[^\s#]+[ \t]*$', re.M)
+# the prefix of the units of the gate (`memory.cards.gate.face.GATE_PREFIX`), publishing lines into the shared layers
+GATE    = 'gate:'
 # the names in the store of the pinned cards (`memory.cards.card.AGENT` / `USER`)
 AGENT   = 'agent'
 USER    = 'user'
@@ -54,11 +59,45 @@ def has_snapshot(record):
 
 def journal(record, conversation = None):
     """ Every journal record of the scenario (seeds included), in order — of the conversation `conversation` only when
-        given (see `snapshots`) — an identity card stored under another name read as `agent` """
-    entries = [entry for snapshot in snapshots(record, conversation) for entry in snapshot.get('journal', None) or []]
+        given (see `snapshots`) — an identity card stored under another name read as `agent`, the lines published by the
+        gate kept in their card (`with_published`) """
+    entries = with_published(snapshots(record, conversation))
     legacy  = legacy_identity(record, entries)
     if legacy is None: return entries
     return [{** entry, 'card' : AGENT} if entry.get('card', None) == legacy else entry for entry in entries]
+
+def with_published(snapshots):
+    """ The journal records of `snapshots`, in order, each card with its lines published into a shared layer : those a unit
+        of the gate removed from it, at its end, until an operation of the writer replaces them (the `old` text of an
+        `edit`, a line of the layer hidden by the conversation) """
+    replaced = {}
+    for snapshot in snapshots:
+        for decision in snapshot.get('decisions', None) or []:
+            for op in decision.get('operations', None) or []:
+                old = (op.get('args', None) or {}).get('old', None)
+                if old and op.get('status', None) == 'ok':
+                    replaced.setdefault((decision.get('unit', None), op.get('target', None)), []).extend(lines_of(old))
+
+    entries, contents, published = [], {}, {}
+    for snapshot in snapshots:
+        for entry in snapshot.get('journal', None) or []:
+            name = entry.get('card', None)
+            if entry.get('entry', None) or name is None:
+                entries.append(entry)
+                continue
+            content = entry['state'].get('content', None) or ''
+            lines   = [line for line in content.split('\n') if line.strip()]
+            shared  = published.setdefault(name, [])
+            if str(entry.get('unit', None) or '').startswith(GATE):
+                shared.extend(line for line in contents.get(name, []) if line not in lines and line not in shared)
+            olds    = replaced.get((entry.get('unit', None), name), ())
+            shared[:] = [
+                line for line in shared if line not in lines and not any(old in line for old in olds)
+            ]
+            contents[name] = lines
+            if shared: entry = {** entry, 'state' : {** entry['state'], 'content' : '\n'.join(lines + shared)}}
+            entries.append(entry)
+    return entries
 
 def legacy_identity(record, entries):
     """ The name the identity card was stored under, when it is not `agent` (a run that stored it

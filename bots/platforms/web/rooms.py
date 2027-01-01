@@ -24,7 +24,8 @@
         - `lock` (and before a `delete`) : its open exchanges aborted, then the agent handed over (the `hand_over`
           hook). A room locked while being unlocked hands its claim over once done ;
         - a room is locked again once it lost the agent (the `handed_over` hook : another conversation took it), and
-          once the language model is not loaded anymore : an input never loads the model by itself.
+          once the language model is not loaded anymore (told by a `State` event, else noticed by the first refused
+          input) : an input never loads the model by itself.
 
     A provider of the bot, registered by its `WebPlatform`. The callers check that the author is an admin.
 """
@@ -39,7 +40,7 @@ from ...core.events import UNAVAILABLE, State
 from ...core.exchange import ExchangeError
 from ...core.files import read_json, write_json
 from ...core.names import normalize
-from ...core.resources import ERROR, OFF, READY
+from ...core.resources import OFF, READY
 from .protocol import INVALID_MESSAGE, ROOM_ID_RE, ROOM_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -122,16 +123,18 @@ class WebRooms:
 
     def is_locked(self, room_id):
         """ Whether the room `room_id` is locked : not unlocked, or its model is not loaded (anymore) """
-        if room_id not in self.unlocked: return True
-        if self._model_state() in (OFF, ERROR):
-            self.unlocked.clear()
-            return True
-        return False
+        return room_id not in self.unlocked or self._model_state() != READY
 
     def state(self, room_id):
         """ `locked`, `unlocking` or `unlocked` """
         if room_id in self.unlocking: return 'unlocking'
         return 'locked' if self.is_locked(room_id) else 'unlocked'
+
+    def refuses_input(self, room_id):
+        """ Whether an input of the room `room_id` is refused (locked). A model that stopped without an event (its
+            process died) is noticed here : the members of the rooms it locks are told """
+        self._check_model(self._model_state())
+        return self.is_locked(room_id)
 
     """ The administration (the admins : checked by the caller) """
 
@@ -206,6 +209,8 @@ class WebRooms:
         if self.bot is None or self.bot.resources is None:
             raise ExchangeError(UNAVAILABLE, 'No model to unlock a room with')
 
+        # the rooms unlocked with a model that is gone stay locked once it is loaded again
+        self._check_model(self._model_state())
         self.unlocking.add(room.id)
         self._cancelled.discard(room.id)
         await self._changed()
@@ -253,7 +258,7 @@ class WebRooms:
         if not rooms: return
         self.unlocked.difference_update(rooms)
         logger.info('[rooms] {} lost the agent : locked'.format(rooms))
-        if self.bot is not None and self.platform is not None: self.bot.schedule(self.platform.rooms_changed())
+        self._schedule_changed()
 
     """ Helpers """
 
@@ -312,13 +317,19 @@ class WebRooms:
         """ Tell the sessions of the platform what changed """
         if self.platform is not None: await self.platform.rooms_changed()
 
+    def _schedule_changed(self):
+        """ `_changed`, from a synchronous method """
+        if self.bot is not None and self.platform is not None: self.bot.schedule(self.platform.rooms_changed())
+
     def _on_event(self, origin, event, payload):
-        """ A `State` without the model loaded locks every room again """
-        if not isinstance(event, State) or not self.unlocked: return
-        if (event.models or {}).get(self.model, OFF) not in (OFF, ERROR): return
+        if isinstance(event, State): self._check_model((event.models or {}).get(self.model, OFF))
+
+    def _check_model(self, state):
+        """ Lock every room again when the model, in the state `state`, is not loaded : their members are told """
+        if state == READY or not self.unlocked: return
         logger.info('[rooms] The model `{}` is not loaded : the rooms {} are locked'.format(self.model, sorted(self.unlocked)))
         self.unlocked.clear()
-        if self.bot is not None and self.platform is not None: self.bot.schedule(self.platform.rooms_changed())
+        self._schedule_changed()
 
     def _save(self):
         if self.path: write_json(self.path, {room.id : room.to_json() for room in self.rooms.values()})

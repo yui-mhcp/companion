@@ -143,6 +143,8 @@ def test_an_announced_line_is_announced_never_shown(tool_llm, tmp_path):
 
         text = cards.read_card(turn, 'agent')
         assert 'potager' in text and text.endswith(cards._texts['discreet'])
+        # the provenance of the lines read : the announced one is logged with its layer
+        assert [layer for layer, _ in cards.rendered.blocks['read']] == ['public'] * len(cards.store.get('agent').lines) + ['protected']
     finally:
         _release(directory, memories.conv)
 

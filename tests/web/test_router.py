@@ -26,6 +26,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from web import THEMES_DIR, create_router, icon_asset, theme_asset
+from web.assets import StaticFiles
 from web.i18n import Locale
 
 VERSIONED   = r'\?v=[0-9a-f]{12}'
@@ -37,6 +38,10 @@ def _client(** kwargs):
     app.include_router(create_router(** kwargs))
     return TestClient(app)
 
+def _shell(client):
+    """ The `{version, files}` the service worker is told """
+    return json.loads(client.get('/sw.js').text.split('self.APP_SHELL = ', 1)[1].split(';\n', 1)[0])
+
 def _locale(client):
     return json.loads(client.get('/locale.js').text[len('window.APP_LOCALE = ') :].rstrip().rstrip(';'))
 
@@ -47,7 +52,7 @@ def test_config_carries_the_deployment(asserts):
     assert text.startswith('window.APP_CONFIG = ')
     config = json.loads(text[len('window.APP_CONFIG = '):].rstrip().rstrip(';'))
     assert re.fullmatch('/icon.svg' + VERSIONED, config.pop('icon'))
-    asserts.assert_equal({'name' : 'Totoro', 'storage_prefix' : 'totoro', 'local' : False}, config)
+    asserts.assert_equal({'name' : 'Totoro', 'storage_prefix' : 'totoro', 'local' : False, 'avatar' : None}, config)
 
 def test_index_is_filled_with_the_name_and_the_icon():
     html = _client(name = 'Kiki', icon = JPEG_ICON).get('/').text
@@ -77,10 +82,10 @@ def test_the_language_of_the_deployment():
 def test_the_config_and_the_texts_are_kept_offline():
     """ Without them the app would lose its name, its language and what it stored : cached with the shell """
     client = _client()
-    sw = client.get('/sw.js').text
-    shell, bypass = (sw.split('var {} = ['.format(name), 1)[1].split('];', 1)[0] for name in ('SHELL', 'BYPASS'))
+    shell  = _shell(client)['files']
+    bypass = client.get('/sw.js').text.split('const BYPASS = [', 1)[1].split('];', 1)[0]
     for path in ('/config.js', '/locale.js'):
-        assert '"{}"'.format(path) in shell and '"{}"'.format(path) not in bypass
+        assert path in shell and '"{}"'.format(path) not in bypass
         assert client.get(path).headers['cache-control'] == 'no-cache'
 
 def test_the_name_is_escaped():
@@ -94,7 +99,7 @@ def test_manifest_is_generated(asserts):
     asserts.assert_equal('image/jpeg', manifest['icons'][0]['type'])
 
 def test_modules_are_served_as_javascript():
-    response = _client().get('/static/js/views/chat.js')
+    response = _client().get('/static/js/main.js')
 
     assert response.status_code == 200
     assert response.headers['content-type'].startswith('application/javascript')
@@ -135,16 +140,55 @@ def test_an_icon_of_another_format_is_refused(tmp_path):
     with pytest.raises(ValueError):
         create_router(name = 'X', icon = str(path))
 
-def test_service_worker_caches_every_module():
-    """ The app shell of the service worker lists every module of the front-end """
-    import os
-    from web import STATIC_DIR
+def test_the_service_worker_keeps_every_file_of_the_app():
+    client = _client(name = 'Totoro', theme = 'noel')
+    files  = _shell(client)['files']
+    static = StaticFiles()
+    expected = static.list('css', '.css') + static.list('fonts', '.woff2') + [
+        path for path in static.list('js', '.js') if not path.startswith('js/avatar/')
+    ]
+    assert {'/static/' + path for path in expected} | {'/', theme_asset('noel')['url']} <= set(files)
+    # the scripts of the avatar only serve a deployment having one
+    assert not any('/js/avatar/' in path for path in files)
+    for path in files: assert client.get(path).status_code == 200, path
 
-    with open(os.path.join(STATIC_DIR, 'sw.js'), encoding = 'utf-8') as file: sw = file.read()
-    for root, _, files in os.walk(os.path.join(STATIC_DIR, 'js')):
-        for name in files:
-            path = '/static/' + os.path.relpath(os.path.join(root, name), STATIC_DIR).replace(os.sep, '/')
-            assert '"{}"'.format(path) in sw, path
+def test_the_version_of_the_service_worker_follows_the_app():
+    first, same, other = (_shell(_client(name = name))['version'] for name in ('Totoro', 'Totoro', 'Kiki'))
+    assert first == same != other
+
+def test_the_modules_of_the_page_are_asked_at_once():
+    """ Those it imports, directly or not : never the 3D engine, loaded on demand """
+    client  = _client()
+    modules = re.findall('<link rel="modulepreload" href="([^"]+)">', client.get('/').text)
+    assert modules[0] == '/static/js/main.js' and len(modules) == len(set(modules))
+    assert not any('/avatar/' in path or '/vendor/' in path for path in modules)
+
+    expected = {'/static/' + path for path in StaticFiles().list('js', '.js') if not path.startswith('js/avatar/')}
+    assert set(modules) == expected, set(modules) ^ expected
+
+@pytest.mark.parametrize('path', ('/', '/locale.js', '/static/js/main.js', '/static/css/base.css'))
+def test_a_text_is_compressed_and_sent_once(path):
+    client = _client()
+    plain  = client.get(path, headers = {'accept-encoding' : 'identity'})
+    packed = client.get(path, headers = {'accept-encoding' : 'gzip'})
+    assert 'content-encoding' not in plain.headers and packed.headers['content-encoding'] == 'gzip'
+    assert plain.content == packed.content and int(packed.headers['content-length']) < len(plain.content)
+    assert packed.headers['cache-control'] == 'no-cache' and packed.headers['vary'] == 'Accept-Encoding'
+
+    etag = packed.headers['etag']
+    known = client.get(path, headers = {'if-none-match' : etag})
+    assert known.status_code == 304 and not known.content and known.headers['etag'] == etag
+    assert client.get(path, headers = {'if-none-match' : 'W/"another"'}).status_code == 200
+
+def test_a_changed_file_is_sent_again(tmp_path):
+    path = tmp_path / 'main.js'
+    path.write_text('first')
+    static = StaticFiles(str(tmp_path))
+    first  = static.get('main.js')
+    assert static.get('main.js') is first
+    path.write_text('the second')
+    assert static.get('main.js').content == b'the second' and static.get('main.js').etag != first.etag
+    assert static.get('missing.js') is None and static.get('../main.js') is None
 
 def test_the_accent_of_the_deployment_is_injected():
     html = _client(name = 'Totoro', accent = '#3CC79B').get('/').text
@@ -169,7 +213,7 @@ def test_the_fonts_are_served_by_the_gateway():
     client = _client(name = 'Totoro')
     assert 'googleapis' not in client.get('/').text
 
-    css = client.get('/static/styles.css').text
+    css = client.get('/static/css/tokens.css').text
     for font in ('nunito-latin.woff2', 'playfair-display-700-latin.woff2'):
         assert 'fonts/' + font in css
         response = client.get('/static/fonts/' + font)

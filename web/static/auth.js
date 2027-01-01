@@ -5,14 +5,14 @@
  * background of the theme before the first paint. The prefix of the keys is the one of the
  * deployment (`data-prefix` of the page).
  */
-(function () {
+(() => {
   try {
-    var root = document.documentElement;
-    var prefix = root.getAttribute("data-prefix") || "app";
-    var theme = localStorage.getItem(prefix + "-theme") === "light" ? "light" : "dark";
+    const root = document.documentElement;
+    const prefix = root.getAttribute("data-prefix") || "app";
+    const theme = localStorage.getItem(prefix + "-theme") === "light" ? "light" : "dark";
     root.setAttribute("data-theme", theme);
     document.querySelector('meta[name="color-scheme"]').setAttribute("content", theme);
-    var bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+    const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
     if (bg) document.querySelector('meta[name="theme-color"]').setAttribute("content", bg);
   } catch (e) {}
 })();

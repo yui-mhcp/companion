@@ -1,0 +1,146 @@
+/* ── What a tool shows beside the thread (views/live.js) ─────────────────────── */
+/* The thread and its live view : the container whose width chooses the layout. */
+.stage { flex: 1; min-height: 0; container: stage / size; }
+.stage__row { display: flex; flex-direction: column; height: 100%; }
+.stage__chat { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+
+/* The strip : one line under the header, its body over the thread. */
+.live { --live-layout: strip; position: relative; z-index: 3; flex: none; background: var(--surface); border-bottom: 1px solid var(--border); }
+.live__head { display: flex; align-items: center; }
+.live__bar {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.4rem;
+  padding: 0.3rem max(1rem, env(safe-area-inset-right)) 0.3rem max(1rem, env(safe-area-inset-left));
+  border: none;
+  background: transparent;
+  font-size: 0.85rem;
+  text-align: left;
+}
+.live__bar:focus-visible, .live__body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.live__title { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.live__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
+.live__chev { width: 1rem; height: 1rem; color: var(--text-3); transition: transform 0.15s ease; }
+.live__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  margin-right: max(0.4rem, env(safe-area-inset-right));
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+}
+.live__close[hidden] { display: none; }
+.live__close:hover { color: var(--text); }
+.live__close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.live__close svg { width: 1.1rem; height: 1.1rem; }
+.live__dot { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent); }
+.live:not(.is-new) .live__dot { display: none; }
+.live__body { display: none; flex-direction: column; gap: 0.9rem; padding: 0.9rem 1rem; overflow-y: auto; overscroll-behavior: contain; }
+.live__body > * { flex: none; }
+.live.is-unfolded .live__chev { transform: rotate(180deg); }
+.live.is-unfolded .live__body {
+  display: flex;
+  position: absolute;
+  inset: 100% 0 auto;
+  max-height: 62cqh;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 1rem 1.6rem var(--shadow);
+}
+.live__foot { flex: none; padding: 0.7rem 1rem max(0.7rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+.live__decision { margin: 0 0 0.5rem; font-size: 0.85rem; font-weight: 700; }
+.live__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* The column : beside the thread. In px, whatever the size of the text : a tablet has it in landscape (1133 px and more),
+   never in portrait (1032 px at most). */
+@container stage (min-width: 1100px) {
+  .live { --live-layout: pane; }
+  .stage__row:has(> .live:not([hidden], .is-closed)) { flex-direction: row; }
+  .live:not(.is-closed) {
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    width: min(38%, 28rem);
+    border-bottom: none;
+    border-left: 1px solid var(--border);
+  }
+  .live:not(.is-closed) .live__body { display: flex; flex: 1; min-height: 0; position: static; max-height: none; border: none; box-shadow: none; }
+  .live:not(.is-closed) .live__summary { visibility: hidden; }
+  .live:not(.is-closed) .live__chev { transform: rotate(-90deg); }
+}
+
+/* The blocks of a view (views/blocks.js), beside the thread and in the review of a delivery. */
+.block-label { display: block; margin-bottom: 0.2rem; color: var(--text-3); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.block-text { padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.block-text__body { margin: 0; overflow-wrap: anywhere; }
+.block-text__body--plain { white-space: pre-wrap; }
+.block-text__body--mono { overflow-x: auto; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.35; }
+.block-media { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; }
+.block-media__image { display: block; width: 100%; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface-2); }
+.block-media__image img { width: 100%; height: 16rem; object-fit: contain; }
+.block-media__image.is-missing { visibility: hidden; }
+.block-media__caption { color: var(--text-2); font-size: 0.85rem; overflow-wrap: anywhere; }
+.block-media__missing { color: var(--danger); font-style: italic; }
+.block-note { margin: 0; color: var(--text-2); font-size: 0.9rem; }
+.block-note--warn { padding: 0.5rem 0.8rem; border-radius: 0.8rem; background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--text); }
+/* Its gaps and its texts shrink with its columns : a large board fits. */
+.block-grid { container-type: inline-size; }
+.block-grid__row { --gap: min(0.35rem, calc(15cqi / var(--cols))); display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 3.6rem)); justify-content: center; gap: var(--gap); }
+.block-grid__row + .block-grid__row { margin-top: var(--gap); }
+.block-grid__cell { display: grid; min-width: 0; place-items: center; aspect-ratio: 1; border-radius: min(0.6rem, 20%); background: var(--surface-2); font-size: min(1.3rem, calc(55cqi / var(--cols))); font-weight: 800; line-height: 1; }
+.block-grid__cell--accent { color: var(--accent); }
+.block-grid__cell--agent { color: var(--agent); }
+.block-grid__cell--ok { color: var(--ok); }
+.block-grid__cell--warn { color: var(--warn); }
+.block-grid__cell--danger { color: var(--danger); }
+.block-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr)); gap: 0.5rem; }
+.block-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.6rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: var(--bg);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.block-tile__title { color: var(--text-2); font-size: 0.78rem; font-weight: 700; }
+.block-tile__value { font-size: 1.05rem; font-weight: 800; }
+.block-tile__detail { color: var(--text-3); font-size: 0.75rem; }
+.block-tile--accent .block-tile__value { color: var(--accent); }
+.block-tile--agent .block-tile__value { color: var(--agent); }
+.block-tile--ok .block-tile__value { color: var(--ok); }
+.block-tile--warn .block-tile__value { color: var(--warn); }
+.block-tile--danger .block-tile__value { color: var(--danger); }
+.block-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 0.8rem; margin: 0; font-size: 0.85rem; }
+.block-facts dt { color: var(--text-2); font-weight: 700; }
+.block-facts dd { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0; }
+.review__changes, .block-diff { display: flex; flex-direction: column; gap: 0.6rem; }
+.diff-file { border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); overflow: hidden; }
+.diff-file__head { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.8rem; cursor: pointer; font-size: 0.85rem; }
+.diff-file__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-weight: 700; }
+.diff-file__add { color: var(--ok); font-weight: 700; }
+.diff-file__del { color: var(--danger); font-weight: 700; }
+.diff { margin: 0; padding: 0.4rem 0; overflow-x: auto; border-top: 1px solid var(--border); background: var(--bg); font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.4; }
+.diff__line { display: block; padding: 0 0.8rem; white-space: pre; }
+.diff__line--add { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.diff__line--del { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.diff__line--hunk { color: var(--text-3); }
+.diff__line--cut { color: var(--text-3); font-style: italic; }
+/* The icons of the tiles (icons.js) : each part has its color. */
+.icon { display: inline-flex; }
+.icon svg { width: 2.3rem; height: 2.3rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.icon__sun { stroke: var(--warn); }
+.icon__cloud, .icon__line { stroke: var(--text-2); }
+.icon__water { stroke: #3f94d6; }
+.icon__ok { stroke: var(--ok); }

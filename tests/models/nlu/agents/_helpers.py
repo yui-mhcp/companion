@@ -17,6 +17,8 @@ import os
 import sys
 import json
 
+import pytest
+
 FAKE_CLI = '''#!{python}
 import os, sys, json, time
 here = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +43,7 @@ print(json.dumps({{'type' : 'result', 'subtype' : 'success', 'is_error' : False,
 
 def fake_cli(folder):
     """ The folder of a fake CLI (its script : `{folder}/claude`) """
+    if sys.platform == 'win32': pytest.skip('needs an executable script')
     folder.mkdir(parents = True, exist_ok = True)
     path = folder / 'claude'
     path.write_text(FAKE_CLI.format(python = sys.executable))

@@ -3,10 +3,10 @@
     "description": "{agent} — assistant"
   },
   "common": {
+    "render_failed": "L'affichage de cette vue a échoué (voir la console du navigateur).",
     "cancel": "Annuler",
     "confirm": "Confirmer",
     "close_image": "Fermer l'image",
-    "details": "Détails",
     "reading": "Lecture…",
     "sending": "Envoi…",
     "refresh": "Actualiser",
@@ -29,6 +29,7 @@
     "empty_input": "Je n'ai rien entendu.",
     "unauthorized": "Tu n'as pas le droit de faire ça.",
     "loading_failed": "Le chargement des modèles a échoué.",
+    "download_failed": "Téléchargement interrompu\u00a0: réessaie, il reprendra où il en était.",
     "unknown_profile": "Ce mode n'existe pas sur ce serveur.",
     "invalid_exchange": "Message refusé par le serveur.",
     "duplicate_exchange": "Ce message a déjà été envoyé.",
@@ -70,6 +71,7 @@
     "booting": "Réveil du serveur…",
     "releasing": "Arrêt de la voix…",
     "loading": "Chargement…",
+    "downloading": "Téléchargement… {percent}",
     "loading_llm": "Chargement du modèle de langage…",
     "loading_stt": "Chargement de la transcription…",
     "loading_tts": "Chargement de la voix…",
@@ -78,6 +80,15 @@
     "voice_ready": "En ligne · voix prête",
     "online": "En ligne",
     "idle": "En veille"
+  },
+  "loading": {
+    "download": "Téléchargement du modèle",
+    "download_step": "Téléchargement des modèles ({step}/{steps})",
+    "load": "Chargement du modèle",
+    "load_step": "Chargement des modèles ({step}/{steps})",
+    "amount": "{done} sur {total}",
+    "amount_left": "{done} sur {total}, encore {time} environ",
+    "once": "Seulement la première fois\u00a0: les prochains démarrages seront bien plus rapides."
   },
   "banner": {
     "stale": "Une nouvelle version est disponible.",
@@ -331,6 +342,35 @@
     "title": "Aperçu",
     "updated": "Aperçu mis à jour"
   },
+  "avatar": {
+    "title": "Avatar",
+    "region": "{agent} en face à face",
+    "controls": "Commandes de l'avatar",
+    "enlarge": "Voir {agent} en face à face",
+    "reduce": "Réduire",
+    "frame": "Changer le cadrage",
+    "settings": "Régler l'avatar",
+    "done": "Terminé",
+    "presence": "Présence",
+    "presences": {
+      "off": "Masquée",
+      "medallion": "Médaillon",
+      "companion": "Compagne",
+      "face": "Face à face"
+    },
+    "outfit": "Tenue",
+    "decor": "Décor du face à face",
+    "decors": {
+      "clearing": "Clairière",
+      "dawn": "Aube",
+      "snow": "Neige",
+      "studio": "Studio"
+    },
+    "follow": "Suivre du regard",
+    "follow_hint": "Ce que tu écris, la réponse, le pointeur",
+    "saving": "Économie d'énergie",
+    "saving_hint": "Moins d'images par seconde, veille plus rapide"
+  },
   "blocks": {
     "grid": "Grille",
     "empty_cell": "vide",
@@ -389,7 +429,6 @@
     "empty": "Aucune fiche pour l'instant : {agent} en écrit à la fin d'une conversation.",
     "summary": "Ce que {agent} retient de ce salon, en lecture seule.",
     "shared": "partagée",
-    "render_failed": "L'affichage de la mémoire a échoué (voir la console du navigateur).",
     "errors": {
       "unauthorized": "Tu n'es pas membre de ce salon.",
       "unavailable": "Pas de mémoire sur ce serveur."
@@ -510,7 +549,6 @@
     "filter": "Filtrer",
     "filter_hint": "Filtrer les lignes, fiches, clés…",
     "offline": "Serveur éteint : la mémoire se lit quand il est allumé.",
-    "render_failed": "L'affichage de cet onglet a échoué (voir la console du navigateur).",
     "retracted": "Ligne retirée : revenue dans la fiche « {card} » de la conversation {conv}, privée là-bas.",
     "shared": "Ligne de la conversation {conv} partagée : {layer}.",
     "ok": "OK",

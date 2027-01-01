@@ -23,7 +23,6 @@ class AudioEncoder(AudioModelMixin, BaseEncoder):
     _default_metrics    = ['GE2EMetric']
 
     prepare_input   = AudioModelMixin.get_audio
-    #augment_input   = AudioModelMixin.augment_audio
     
     def __init__(self,
                  rate   = DEFAULT_AUDIO_RATE,
@@ -60,7 +59,7 @@ class AudioEncoder(AudioModelMixin, BaseEncoder):
         if normalize:
             final_activation = 'l2' if not final_activation else [final_activation, 'l2']
         
-        flatten_kwargs.setdefault('units', embedding_dim)
+        flatten_kwargs = {'units' : embedding_dim, ** flatten_kwargs}
         voicemap_encoder_config = {
             'architecture'  : 'simple_cnn', 
             'input_shape'   : self.input_signature.shape[1:],
@@ -120,19 +119,19 @@ class AudioEncoder(AudioModelMixin, BaseEncoder):
             ** kwargs
         }
         
-        config = mel_encoder_config if self.use_mel_fn else voicemap_encoder_config
+        config = mel_encoder_config if self.use_mel else voicemap_encoder_config
         
         return super().build(model = config)
 
     @property
     def pad_value(self):
-        return self.pad_mel_value if self.use_mel_fn else 0.
+        return self.pad_mel_value if self.use_mel else 0.
     
     @property
     def input_signature(self):
         length = None if not self.use_fixed_length_input else self.max_input_length
         
-        if not self.use_mel_fn:
+        if not self.use_mel:
             shape = (None, length, 1)
         elif not self.mel_as_image:
             shape = (None, length, self.n_mel_channels)
@@ -143,36 +142,41 @@ class AudioEncoder(AudioModelMixin, BaseEncoder):
     
     @property
     def min_input_length(self):
-        if self.use_mel_fn:
-            return self.mel_fn.get_length(int(MIN_AUDIO_TIME * self.audio_rate))
-        else:
-            return int(MIN_AUDIO_TIME * self.audio_rate)
+        return self._get_sample_index(MIN_AUDIO_TIME)
     
     @property
     def max_input_length(self):
-        if self.use_mel_fn:
-            return self.mel_fn.get_length(int(self.max_audio_time * self.audio_rate))
-        else:
-            return int(self.max_audio_time * self.audio_rate)
-                
+        return self._get_sample_index(self.max_audio_time)
+    
     def __str__(self):
         return super().__str__() + self._str_audio()
     
     def process_input(self, input_data, ** kwargs):
+        """ The complete audio is embedded, except if the model only supports a fixed length (its start is then used) """
         if isinstance(input_data, list):
-            return [self.prepare_input(data_i, ** kwargs) for data_i in input_data]
+            return [self.process_input(data_i, ** kwargs) for data_i in input_data]
 
-        if ops.shape(input_data)[0] > self.max_input_length:
-            start = ops.random.randint(
-                (),
-                minval = 0, 
-                maxval = ops.shape(input_data)[0] - self.max_input_length,
-            )
-            input_data = input_data[start : start + self.max_input_length]
-        
-        return input_data
+        return input_data if not self.use_fixed_length_input else input_data[: self.max_input_length]
+    
+    def crop_input(self, input_data):
+        """ Returns a random part of (at most) `max_audio_time` seconds """
+        max_start   = ops.maximum(ops.shape(input_data)[0] - self.max_input_length, 0)
+        start       = ops.random.randint((), minval = 0, maxval = max_start + 1)
+        return input_data[start : start + self.max_input_length]
+    
+    def process_training_data(self, inputs, output):
+        return self.crop_input(inputs), output
+    
+    def process_validation_data(self, inputs, output):
+        """ The start of the audio, so that the validation metrics are reproducible """
+        return inputs[: self.max_input_length], output
     
     def get_dataset_config(self, mode, ** kwargs):
+        if mode == 'train':
+            kwargs.setdefault('process_fn', self.process_training_data)
+        elif mode == 'valid':
+            kwargs.setdefault('process_fn', self.process_validation_data)
+        
         if self.use_fixed_length_input:
             kwargs['pad_kwargs'] = {
                 'padded_shapes' : (self.input_signature.shape[1:], ())

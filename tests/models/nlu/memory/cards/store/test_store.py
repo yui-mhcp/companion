@@ -324,3 +324,17 @@ def test_a_reader_never_opens_the_index(tmp_path):
         assert CardStore.read(path) is opened
     finally:
         CardStore.release_path(path)
+
+def test_a_line_keeps_its_id_when_its_theme_changes():
+    """ Its id and its version, whatever else changes in the card ; a group moves it with them """
+    store = CardStore(None, line_ids = True)
+    store.seed([{'name' : 'totoro', 'content' : '- Aime la pluie. #totoro\n- Aime les glands. #totoro\n- Dort. #totoro'}], t = 1.)
+    ids = lambda name = 'totoro': store.get(name).ids
+    store.put([{'name' : 'totoro', 'content' : '- Aime la pluie. #totoro-pluie\n- Aime les glands. #totoro-foret\n- Dort. #totoro'}], unit = 'a', t = 2.)
+    assert ids() == {'- Aime la pluie. #totoro-pluie' : ['S1', 1], '- Aime les glands. #totoro-foret' : ['S2', 1], '- Dort. #totoro' : ['S3', 1]}
+    # with a line replaced in the same write : the replaced one only takes a new version
+    store.put([{'name' : 'totoro', 'content' : '- Aime la pluie. #totoro\n- Aime les glands. #totoro-foret\n- Dort peu. #totoro'}], unit = 'b', t = 3.)
+    assert ids() == {'- Aime la pluie. #totoro' : ['S1', 1], '- Aime les glands. #totoro-foret' : ['S2', 1], '- Dort peu. #totoro' : ['S3', 2]}
+    # another text is another line
+    store.put([{'name' : 'totoro', 'content' : '- Aime la neige. #totoro\n- Aime le vent. #totoro'}], unit = 'c', t = 4.)
+    assert not {'S1', 'S2', 'S3'} & {line_id for line_id, _ in ids().values()}

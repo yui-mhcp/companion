@@ -12,13 +12,16 @@
 import sys
 import subprocess
 
+import pytest
+
 # the packages of the repository `bots.core` and the web platform never import (they run without them)
 FORBIDDEN   = ('utils', 'models', 'loggers', 'architectures', 'runtimes', 'web')
 MODULES     = (
     'bots.core.bot', 'bots.core.people', 'bots.core.state', 'bots.core.commands', 'bots.core.audio',
     'bots.core.document_manager', 'bots.core.resources', 'bots.core.exchange', 'bots.core.events',
     'bots.platforms.platform', 'bots.platforms.web.platform', 'bots.platforms.web.protocol',
-    'bots.platforms.web.rooms', 'bots.platforms.web.sessions'
+    'bots.platforms.web.rooms', 'bots.platforms.web.sessions', 'bots.platforms.web.requests',
+    'bots.platforms.web.accounts'
 )
 
 def _imports_without(modules, forbidden):
@@ -30,6 +33,15 @@ def _imports_without(modules, forbidden):
 
 def test_the_core_and_the_web_platform_never_import_the_rest_of_the_repository():
     result = _imports_without(MODULES, FORBIDDEN)
+    assert result.returncode == 0, result.stderr
+
+def test_the_web_platform_is_imported_without_its_server():
+    result = _imports_without(('bots.platforms.web.platform', ), FORBIDDEN + ('fastapi', 'uvicorn'))
+    assert result.returncode == 0, result.stderr
+
+def test_the_web_application_never_imports_the_rest_of_the_repository():
+    pytest.importorskip('fastapi')
+    result = _imports_without(('bots.platforms.web.api', ), FORBIDDEN)
     assert result.returncode == 0, result.stderr
 
 def test_the_wire_format_only_needs_the_standard_library():

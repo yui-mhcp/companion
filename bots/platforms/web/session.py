@@ -72,7 +72,6 @@ class WebSession:
 
     def start(self):
         self._writer = asyncio.ensure_future(self._write())
-        return self._writer
 
     async def close(self):
         """ Stop the writer once the already queued messages are sent """

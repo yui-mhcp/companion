@@ -612,3 +612,19 @@ def test_a_list_of_expected_labels():
 
     assert is_expected('abstained', ['abstained', 'correct']) and not is_expected('incorrect', ['abstained', 'correct'])
     assert is_expected('correct', 'correct') and not is_expected('abstained', 'correct')
+
+
+def test_the_requests_of_the_runtime_are_summarized():
+    """ The time to the first token, the speeds without the tokens reused, an aborted request bounded by its end """
+    from models.nlu.evaluation.scorers.latency import summarize_requests
+
+    requests = [
+        {'n_prompt' : 1000, 'n_cached' : 600, 'n_output' : 11, 'host_prepare_s' : .1, 'queue_s' : .1, 'prefill_s' : .2, 'decode_s' : .5, 'total_s' : 1.},
+        {'n_prompt' : 1000, 'n_cached' : 400, 'n_output' : 31, 'prefill_s' : .3, 'decode_until_done_s' : 1.5, 'total_s' : 2.},
+        {'n_prompt' : 0}
+    ]
+    summary = summarize_requests(requests)
+    assert summary['n'] == 3 and summary['cached_rate'] == 0.5
+    assert round(summary['first_token']['max'], 6) == 0.4 and round(summary['prefill_speed']) == 2000
+    assert summary['decode_speed'] == 20. and summary['total']['mean'] == 1.5
+    assert summarize_requests([]) is None

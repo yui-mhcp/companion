@@ -1,73 +1,36 @@
 /*
  * Minimal service worker : just enough for "Add to Home Screen" and an offline app shell.
  *
- * Network-first for GET, falling back to the cache when offline. Two exceptions :
+ * Network-first for GET, falling back to the cache when offline. Three exceptions :
  *   - the live endpoints (the WebSocket, the gateway routes) are never cached ;
  *   - the images of the thread (`/files/<sha-256>`) are cache-first : their content never changes
  *     for a given id, and they must show while the server sleeps (the documents, opened on demand
- *     and up to 16 MB, are never cached).
+ *     and up to 16 MB, are never cached) ;
+ *   - the files of the avatar (`/avatar/<digest>/<path>`) and the libraries (`/static/vendor/`, their version in their
+ *     name) are cache-first too, in a cache of their own : megabytes that never change under their url, which a new
+ *     version of the app must not download again. A new file replaces the previous one of the same path.
  * Anything that is not a plain 200 from this origin is never cached, nor an answer marked
  * `no-store` (the accounts, an invitation). Without that guard, an expired session cookie turns
  * `GET /` into a redirect to the login form, and the app shell gets replaced by a login page that
  * would then be served from the cache forever.
  */
-// The config and the texts of the deployment (config.js, locale.js) are part of the shell : without them, the app would
-// lose its name, its language and the prefix of what it stored (its thread, its draft) as soon as the gateway is away.
-//
+// The files of the app and their version, written before this script by web/router.py. The config and the texts of the
+// deployment (config.js, locale.js) are among them : without them, the app would lose its name, its language and the prefix
+// of what it stored (its thread, its draft) as soon as the gateway is away.
+const { version, files: SHELL } = self.APP_SHELL;
+
 // the caches of an origin are its own : the bots (one sub-domain each) never share one
-var CACHE = "pwa-v27";
-var FILES = "files-v1";
-var SHELL = [
-  "/",
-  "/config.js",
-  "/locale.js",
-  "/static/styles.css",
-  "/static/theme-init.js",
-  "/static/recorder-worklet.js",
-  "/static/js/main.js",
-  "/static/js/i18n.js",
-  "/static/js/protocol.js",
-  "/static/js/transport.js",
-  "/static/js/state.js",
-  "/static/js/audio.js",
-  "/static/js/camera.js",
-  "/static/js/images.js",
-  "/static/js/documents.js",
-  "/static/js/markdown.js",
-  "/static/js/outbox.js",
-  "/static/js/dom.js",
-  "/static/js/icons.js",
-  "/static/js/errors.js",
-  "/static/js/requests.js",
-  "/static/js/panels.js",
-  "/static/js/attachments.js",
-  "/static/js/voice.js",
-  "/static/js/views/chat.js",
-  "/static/js/views/blocks.js",
-  "/static/js/views/live.js",
-  "/static/js/views/composer.js",
-  "/static/js/views/menu.js",
-  "/static/js/views/admin.js",
-  "/static/js/views/rooms.js",
-  "/static/js/views/accounts.js",
-  "/static/js/views/memory.js",
-  "/static/js/views/cards.js",
-  "/static/js/views/inner.js",
-  "/static/js/views/sheet.js",
-  "/static/js/views/review.js",
-  "/static/js/views/channels.js",
-  "/static/fonts/nunito-latin.woff2",
-  "/static/fonts/playfair-display-700-latin.woff2",
-  "/manifest.webmanifest"
-];
+const CACHE = "pwa-" + version;
+const FILES = "files-v1";
+const AVATAR = "avatar-v1";
 
 // live or auth-sensitive : always straight to the network (a path, and everything under it)
-var BYPASS = [
+const BYPASS = [
   "/events", "/login", "/logout", "/auth", "/status", "/wake", "/health", "/accounts", "/admin", "/invite"
 ];
 
 function bypassed(path) {
-  return BYPASS.some(function (prefix) { return path === prefix || path.indexOf(prefix + "/") === 0; });
+  return BYPASS.some((prefix) => path === prefix || path.startsWith(prefix + "/"));
 }
 
 function cacheable(res) {
@@ -75,38 +38,67 @@ function cacheable(res) {
     && !/no-store/i.test(res.headers.get("cache-control") || "");
 }
 
-self.addEventListener("install", function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (cache) {
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((cache) => {
     // one by one, tolerating failures : a shell entry that cannot be fetched (or that comes back
     // as a redirect) must not abort the whole installation
-    return Promise.all(SHELL.map(function (url) {
-      return fetch(url, { credentials: "same-origin" }).then(function (res) {
+    return Promise.all(SHELL.map((url) => {
+      return fetch(url, { credentials: "same-origin" }).then((res) => {
         if (cacheable(res)) return cache.put(url, res);
-      }).catch(function () {});
+      }).catch(() => {});
     }));
-  }).then(function () { return self.skipWaiting(); }));
+  }).then(() => self.skipWaiting()));
 });
 
-self.addEventListener("activate", function (e) {
-  e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== FILES; })
-                           .map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((keys) => {
+    return Promise.all(keys.filter((k) => k !== CACHE && k !== FILES && k !== AVATAR)
+                           .map((k) => caches.delete(k)));
+  }).then(() => self.clients.claim()));
 });
 
-self.addEventListener("fetch", function (e) {
+/* What a url of the avatar cache is a version of : its path without its digest, the library without its version. */
+function versioned(path) {
+  if (path.startsWith("/avatar/")) return path.split("/").slice(3).join("/");
+  if (path.startsWith("/static/vendor/")) return path.replace(/[\d.]+/g, "");
+  return null;
+}
+
+/* Keep `res`, and drop the previous versions of the same file. */
+function keepVersion(cache, request, name, res) {
+  return cache.put(request, res).then(() => cache.keys()).then((keys) => {
+    return Promise.all(keys.filter((key) => {
+      return key.url !== request.url && versioned(new URL(key.url).pathname) === name;
+    }).map((key) => cache.delete(key)));
+  }).catch(() => {});
+}
+
+self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return; // POST (login, wake) and the WS upgrades go to the network
 
-  var url = new URL(e.request.url);
+  const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
   if (bypassed(url.pathname)) return;
 
-  if (url.pathname.indexOf("/files/") === 0) {
-    e.respondWith(caches.open(FILES).then(function (cache) {
-      return cache.match(e.request).then(function (hit) {
-        return hit || fetch(e.request).then(function (res) {
-          var isImage = /^image\//.test(res.headers.get("content-type") || "");
-          if (cacheable(res) && isImage) cache.put(e.request, res.clone()).catch(function () {});
+  if (url.pathname.startsWith("/files/")) {
+    e.respondWith(caches.open(FILES).then((cache) => {
+      return cache.match(e.request).then((hit) => {
+        return hit || fetch(e.request).then((res) => {
+          const isImage = /^image\//.test(res.headers.get("content-type") || "");
+          if (cacheable(res) && isImage) cache.put(e.request, res.clone()).catch(() => {});
+          return res;
+        });
+      });
+    }));
+    return;
+  }
+
+  const name = versioned(url.pathname);
+  if (name) {
+    e.respondWith(caches.open(AVATAR).then((cache) => {
+      return cache.match(e.request).then((hit) => {
+        return hit || fetch(e.request).then((res) => {
+          if (cacheable(res)) e.waitUntil(keepVersion(cache, e.request, name, res.clone()));
           return res;
         });
       });
@@ -115,12 +107,12 @@ self.addEventListener("fetch", function (e) {
   }
 
   e.respondWith(
-    fetch(e.request).then(function (res) {
+    fetch(e.request).then((res) => {
       if (cacheable(res)) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(e.request, copy); }).catch(function () {});
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => { c.put(e.request, copy); }).catch(() => {});
       }
       return res;
-    }).catch(function () { return caches.match(e.request); })
+    }).catch(() => caches.match(e.request))
   );
 });

@@ -395,6 +395,17 @@ def test_answer_metadata_records_the_repetition_of_an_earlier_answer(asserts):
     assert 'repeats' not in turn.answer_metadata()
 
 
+def test_answer_metadata_records_the_repetition_guard_over_the_passes(asserts):
+    turn = _turn()
+    assert 'guard' not in turn.answer_metadata()
+
+    turn.add_guard_record({'steps' : 10, 'penalized' : 4, 'left' : 1, 'max' : 8., 'tail' : 2., 'end' : 1.})
+    turn.add_guard_record({'steps' : 5, 'penalized' : 1, 'left' : 1, 'max' : 3., 'tail' : 0., 'end' : 0.})
+    asserts.assert_equal(
+        {'steps' : 15, 'penalized' : 5, 'left' : 2, 'max' : 8., 'tail' : 0., 'end' : 0.}, turn.answer_metadata()['guard']
+    )
+
+
 def test_repetition_sources_hold_the_pinned_answers_once():
     """ The working memory shows its pinned answers : they are sources of the repetition guard, once even when the
         answer is still in the history ; the pinned user messages are not """

@@ -1,0 +1,11 @@
+# the same line endings on every platform (git may convert them on Windows)
+* text=auto eol=lf
+
+*.vrm   binary
+*.vrma  binary
+*.npy   binary
+*.wav   binary
+*.webp  binary
+*.png   binary
+*.jpg   binary
+*.woff2 binary

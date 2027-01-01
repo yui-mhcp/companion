@@ -1,0 +1,97 @@
+/* ── Workshops (the inner conversations) ─────────────────────────────────── */
+/* The card of the workshop an answer opened, the head of the thread of a workshop. */
+.inner-card, .inner-head {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(100%, var(--bubble-max));
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.inner-card.is-waiting { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.inner-head { align-self: stretch; width: auto; background: var(--surface-2); }
+.inner-card__head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-weight: 700; }
+.inner-card__icon { display: inline-flex; flex: none; color: var(--accent); }
+.inner-card__icon svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.inner-card__title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inner-card__row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+/* The head of the thread of a workshop : what it is above its name, who takes part, how to address them. */
+.inner-head__titles { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.inner-head__kind { color: var(--text-3); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.inner-head__members, .inner-head__hint { margin: 0; color: var(--text-2); font-size: 0.85rem; }
+.inner-head__hint { color: var(--text-3); font-size: 0.8rem; }
+
+/* What an agent of the workshop is doing, while it works : a pulsing dot, its action. */
+.agent-activity {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 90%;
+  padding: 0.35rem 0.8rem;
+  border: 1px dashed color-mix(in srgb, var(--agent) 45%, var(--border));
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+.agent-activity__dots {
+  flex: none;
+  width: 0.5rem; height: 0.5rem;
+  border-radius: 50%;
+  background: var(--agent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.agent-activity__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A line of the journal of a workshop, its reason under it ; the delivery waiting for the user stands out. */
+.journal {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  max-width: 90%;
+  padding: 0.35rem 0.85rem;
+  border-radius: 0.9rem;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+}
+.journal__reason { color: var(--text); font-weight: 400; font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a long reason, the edits of an approver : folded, as they are */
+.journal__fold { align-self: stretch; text-align: left; }
+.journal__fold summary { cursor: pointer; text-align: center; color: var(--link); font-weight: 700; }
+.journal__pre {
+  margin: 0.4rem 0 0; max-height: 40vh; overflow: auto; padding: 0.5rem 0.6rem; border-radius: 8px;
+  background: var(--bg); color: var(--text); font-family: var(--font-mono); font-size: 0.72rem; font-weight: 400;
+  line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.journal--proposal { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); color: var(--text); }
+
+/* The line opening the resumption of a channel after its workshop. */
+.resume-line { align-self: flex-start; display: flex; color: var(--text-3); font-size: 0.8rem; font-weight: 700; }
+.resume-line__label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.resume-line__label svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.resume-line__link { padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.resume-line__link:hover { color: var(--text); }
+
+/* The end of the workshop on screen : its outcome, the way back. */
+.inner-end {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0;
+  padding: 0.8rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+}
+.inner-end__text { margin: 0; color: var(--text-2); font-size: 0.85rem; font-weight: 600; }

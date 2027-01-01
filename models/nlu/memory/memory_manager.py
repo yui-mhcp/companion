@@ -282,10 +282,10 @@ class MemoryManager:
 
         # the results of the session's turns are applied *before* its close (a late pin would
         # otherwise outlive the cleared working memory)
-        memories.flush()
+        memories.flush(hurried = True)
         memories.emit('session_close', session)
         # waits for the jobs launched by `session_close` (e.g. the final summary) and persists
-        memories.flush()
+        memories.flush(hurried = True)
         memories.emit('session_closed', session)
         memories.close()
         return memories

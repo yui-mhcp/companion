@@ -1,0 +1,100 @@
+/*
+ * The assistant PWA : a messaging-like thread, a composer, and a push-to-talk dock.
+ *
+ * Dark by default (`theme-init.js`), the light theme redefines the same tokens. The accent comes
+ * from the deployment (`--brand`, injected by the router), so every bot keeps its own color.
+ * Everything is sized in rem from a deliberately large base font (20px), scaled by the text size
+ * preference (`--font-scale`) : the whole UI grows with it, not only the text.
+ *
+ * Layout : the app fills the viewport (dvh), the thread scrolls in the middle, the dock sits at
+ * the bottom inside the safe area — above the on-screen keyboard (`interactive-widget`).
+ */
+
+/* ── Fonts (served by the gateway, SIL OFL 1.1 : fonts/OFL-*) ───────────── */
+/* Nunito is a variable font : one file for every weight. Latin subset (French included). */
+@font-face {
+  font-family: "Nunito";
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url("../fonts/nunito-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/playfair-display-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ── Theme tokens ─────────────────────────────────────────────────────────── */
+:root {
+  --font-scale: 1;
+  --brand: #E8663C;
+
+  --font-body:  "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-title: "Playfair Display", Georgia, serif;
+  --font-mono:  ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --radius:     1.15rem;
+  --column:     46rem;          /* the reading column : ~70 characters of an answer */
+  --bubble-max: 75%;            /* the width of the bubbles of both sides, in the column */
+}
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:           #0F1316;
+  --bg-blur:      rgba(15, 19, 22, 0.86);
+  --surface:      #171C20;
+  --surface-2:    #1F262B;
+  --surface-3:    #29323A;
+  --border:       #2C353C;
+
+  --text:         #EDF0F2;
+  --text-2:       #BCC6CC;
+  --text-3:       #8F9BA2;
+
+  --accent:       var(--brand);
+  --on-accent:    #0B100E;
+  --user-bubble:  color-mix(in srgb, var(--brand) 24%, #171C20);
+  --bot-bubble:   var(--surface);
+  --link:       color-mix(in srgb, var(--brand) 70%, white);
+  --code-bg:      #0B0E11;
+
+  --ok:           #4CC38A;
+  --warn:         #E7B75E;
+  --danger:       #F07167;
+  --agent:        #8EA6F5;      /* the agents of a workshop (their messages, what they do) */
+  --shadow:       rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg:           #F6F4F1;
+  --bg-blur:      rgba(246, 244, 241, 0.88);
+  --surface:      #FFFFFF;
+  --surface-2:    #EFEBE6;
+  --surface-3:    #E4DED7;
+  --border:       #DDD6CE;
+
+  --text:         #1E2226;
+  --text-2:       #475057;
+  --text-3:       #69727A;
+
+  /* darkened enough for white text on it, and for links on the light surfaces (>= 4.5:1) */
+  --accent:       color-mix(in srgb, var(--brand) 65%, black);
+  --on-accent:    #FFFFFF;
+  --user-bubble:  color-mix(in srgb, var(--brand) 15%, white);
+  --bot-bubble:   var(--surface);
+  --link:       color-mix(in srgb, var(--brand) 55%, black);
+  --code-bg:      #F1EDE8;
+
+  --ok:           #23825A;
+  --warn:         #A56A12;
+  --danger:       #C23B30;
+  --agent:        #3F56B5;
+  --shadow:       rgba(60, 40, 20, 0.14);
+}

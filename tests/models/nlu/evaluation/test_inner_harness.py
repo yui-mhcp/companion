@@ -77,7 +77,7 @@ def test_a_scenario_of_an_inner_conversation_is_parsed():
     scenario = parse_scenario(SCENARIO, filename = '/data/fr/create/x.yaml')
     sess = scenario.sessions[0]
     assert sess.inner_turns == [False, True, True, True, True, True] and sess.roles == {'admin' : ['Howl']}
-    assert sess.action(2) == {'kind' : 'files', 'path' : '/data/fr/create/_made/weather', 'as' : 'weather'}
+    assert sess.action(2) == {'kind' : 'files', 'path' : os.path.normpath('/data/fr/create/_made/weather'), 'as' : 'weather'}
     assert sess.action(4)['event'] == 'approve_close' and sess.is_heard(4)
     assert sess.action(5) == {'kind' : 'resume'} and not sess.is_heard(5)
     assert scenario.state['tools'] == ['workshop']

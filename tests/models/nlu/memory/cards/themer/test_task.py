@@ -12,7 +12,7 @@
 """ The rethemer (`cards/themer/task.py`) : the card alone in its context (its lines numbered without their theme nor
 their bullet, its pointers neither shown nor numbered, the themes already waiting shown with their lines, not
 numbered, never its children), one `infer` whose tool loop reviews a program raising a problem, no call without line to theme, the
-merge of a card of small themes, the `ThemeResult` and its record ; the texts of the prompts """
+lines of the store written only, the `ThemeResult` and its record ; the texts of the prompts """
 
 import pytest
 
@@ -74,46 +74,16 @@ def test_a_program_reviewed_on_problem(tool_llm):
     assert again.operation.to_record() == result.operation.to_record() and again.unit == result.unit
     assert CardThemer().theme('absent', store, model = tool_llm) is None
 
-MERGE_LINES = [
-    '- Tenues : fiche user-projet-tenues. #user-projet', '- Nage le matin. #user-projet-nage',
-    '- Plongée en été. #user-projet-plongee', '- Surf à Biarritz. #user-projet-surf', '- Nage en hiver. #user-projet-nage'
-]
-
-def test_a_card_of_small_themes_is_merged():
-    """ No line themed by the card, every theme waiting under `min_lines` : its lines numbered with their theme, its
-        sub-cards listed (never their lines) ; without `merge`, nothing to send """
-    store   = _store(MERGE_LINES)
-    prompts = get_prompts('fr')
-    assert CardThemer().context('user-projet', store.state, lang = 'fr').numbered == []
-    context = CardThemer(merge = True, slug_length = 20).context('user-projet', store.state, lang = 'fr', agent = 'Totoro')
-    assert context.merging and context.numbered == [1, 2, 3, 4] and context.waiting == {}
-    assert context.query == prompts.merge_query.format(
-        name = 'user-projet', description = 'anna : son projet', n = 4, max_name = 20, waiting = '',
-        children = prompts.children.format(children = prompts.child.format(name = 'tenues', description = 'ses tenues')),
-        lines = '\n'.join([
-            prompts.merge_line.format(k = 1, theme = 'nage', line = 'Nage le matin.'),
-            prompts.merge_line.format(k = 2, theme = 'plongee', line = 'Plongée en été.'),
-            prompts.merge_line.format(k = 3, theme = 'surf', line = 'Surf à Biarritz.'),
-            prompts.merge_line.format(k = 4, theme = 'nage', line = 'Nage en hiver.')
-        ])
-    )
-    assert 'Du noir' not in context.query
-    # a theme of `min_lines` lines waits, shown not numbered ; a card with a line themed by itself : the usual context
-    big = CardThemer(merge = True, min_lines = 2).context('user-projet', store.state, lang = 'fr')
-    assert big.numbered == [2, 3] and big.waiting == {'user-projet-nage' : [1, 4]}
-    assert not CardThemer(merge = True).context('user-projet', _store().state, lang = 'fr').merging
-
-def test_a_merge_gives_broader_themes(tool_llm):
-    store = _store(MERGE_LINES)
-    tool_llm.model.reply_text = ['theme("mer", [L1, L2, L3, L4], description="La mer")\n```']
-    themer = CardThemer(merge = True)
-    result = themer.theme('user-projet', store, model = tool_llm, lang = 'fr', agent = 'Totoro')
-    assert result.merge and result.numbered == 4 and result.problems == []
-    assert [theme for _, theme in result.operation.data['lines']] == ['user-projet-mer'] * 4
-    assert result.operation.data['themes'] == {'user-projet-mer' : 'La mer'}
-    assert ThemeResult.from_record(result.to_record()).merge
-    assert result.prompt_version == themer.prompt_version(get_prompts('fr'), 'Totoro', merge = True) != \
-        themer.prompt_version(get_prompts('fr'), 'Totoro')
+def test_the_lines_of_another_store_are_not_numbered(tool_llm):
+    """ `holder` : the store written, whose lines only are rethemed and whose version of the card is decided """
+    store, own = _store(), CardStore(None)
+    own.seed([{'name' : 'user-projet', 'content' : CARD_LINES[2]}], t = 10.)
+    own.put([{'name' : 'user-projet', 'content' : CARD_LINES[2], 'description' : 'x'}], unit = 'u', t = 11.)
+    tool_llm.model.reply_text = ['theme("mer", [L1], description="La mer")\n```']
+    result = CardThemer().theme('user-projet', store, model = tool_llm, lang = 'fr', holder = own)
+    assert result.numbered == 1 and result.unit == theme_key('user-projet', own.get('user-projet').version)
+    assert result.operation.data['lines'] == [['- Aime la mer.', 'user-projet-mer']]
+    assert CardThemer().theme('user', store, model = tool_llm, holder = own) is None
 
 def test_the_prompt_version():
     themer = CardThemer()
@@ -126,11 +96,10 @@ def test_the_texts_of_the_prompts(lang):
     """ Both languages, every text, no « ; » (it rubs off on what the model writes) """
     texts = [get_translation(value, lang) for value in (
         themer_prompts.SYSTEM, themer_prompts.TOOLS, themer_prompts.QUERY, themer_prompts.LINE, themer_prompts.THEME_TOOL,
-        themer_prompts.WAITING, themer_prompts.WAITING_THEME, themer_prompts.MERGE_TOOLS, themer_prompts.MERGE_QUERY,
-        themer_prompts.MERGE_LINE, themer_prompts.CHILDREN, themer_prompts.CHILD
+        themer_prompts.WAITING, themer_prompts.WAITING_THEME
     )] + [get_translation(value, lang) for value in themer_prompts.REVIEW.values()]
     assert all(text and ';' not in text for text in texts)
-    assert all('{{ python_signatures }}' in get_translation(text, lang) for text in (themer_prompts.TOOLS, themer_prompts.MERGE_TOOLS))
+    assert '{{ python_signatures }}' in get_translation(themer_prompts.TOOLS, lang)
 
 def test_a_pointer_to_a_deeper_card_is_never_numbered():
     """ A pointer to a grandchild (lines routed to it) is a pointer : never numbered, like a pointer to a child """

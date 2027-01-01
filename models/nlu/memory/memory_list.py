@@ -17,13 +17,14 @@
                             to every memory (`Memory.on_event`)
         begin_turn()        a turn of the session starts (no result applied out of its events)
         end_turn()          the turn ends : the results finished meanwhile are applied
+        after_turn(fn)      `fn` is applied once no turn is in progress (what a memory leaves out of the turns)
         get_selectors(turn) the selectors of the memories, as `context.get_context` kwargs
         get_tools(turn)     the tools of the memories, offered to the model for the turn
         get_content(turn)   the content items the memories add to the user message of the turn
         surface()           the deterministic observation of the memories (evaluation)
         embed_query(...)    the embedding of a retrieval query, computed once per turn and shared
                             by the memories (same embedder, same text : one call per turn)
-        flush()             waits for the background jobs, applies them, persists
+        flush(hurried)      waits for the background jobs, applies them, persists
         save()              persists the configuration and the memories' data
 
     An empty list is the memory layer **off** : `emit` does nothing, `get_selectors` returns `{}`,
@@ -133,8 +134,10 @@ class MemoryList:
         self._dispatching   = False
         self._config_saved  = False
         self._turns     = 0                     # the turns of the session in progress
+        self._deferred  = []                    # the callbacks waiting for the end of the turns (`after_turn`)
         self._waking    = False                 # an application is submitted to the `applier`
         self._closed    = False
+        self._hurried   = False                 # a hurried `flush` is waiting for the jobs
         # `{(embedder key, text) : vector}` : the query embeddings of the current turn
         self._query_vectors = {}
 
@@ -151,6 +154,12 @@ class MemoryList:
     def in_turn(self):
         """ Whether a turn of the session is in progress (`begin_turn` / `end_turn`) """
         return self._turns > 0
+
+    @property
+    def hurried(self):
+        """ Whether someone waits for the jobs in progress (`flush(hurried = True)`, e.g. the close of the session) : a long
+            job that may go on later stops, none is launched """
+        return self._hurried
 
     def __repr__(self):
         return '<MemoryList session={} memories={} pending={}>'.format(
@@ -201,6 +210,16 @@ class MemoryList:
             self._turns = max(0, self._turns - 1)
         self._apply_finished()
 
+    def after_turn(self, callback):
+        """ `callback()` is applied by the list at the end of the turn in progress, once per turn however many times it is
+            given (after the current event without a turn) """
+        with self._lock:
+            if self._turns:
+                if callback not in self._deferred: self._deferred.append(callback)
+            else:
+                self._queue.append((None, callback))
+                self._dispatch()
+
     def submit(self, memory, fn, callback):
         """ Runs `fn` in the executor (inline without one) ; `callback(result)` is applied by the
             list, in submission order per memory. A failed job is logged and its callback receives
@@ -219,18 +238,24 @@ class MemoryList:
                 self._jobs.setdefault(memory, collections.deque()).append((future, callback))
                 if self.applier is not None: future.add_done_callback(self._wake)
 
-    def flush(self):
+    def flush(self, *, hurried = False):
         """ Waits for the background jobs, applies them (and what they trigger) and persists.
-            Called **between** turns only (evaluation target, session close, release) """
-        with self._lock:
-            if self._dispatching:
-                raise RuntimeError('`flush` cannot be called from an event handler')
+            Called **between** turns only (evaluation target, session close, release). `hurried` : a turn, or
+            another conversation, waits for it (see `hurried`) """
+        # set out of the lock : the job in progress reads it at once
+        self._hurried = hurried
+        try:
+            with self._lock:
+                if self._dispatching:
+                    raise RuntimeError('`flush` cannot be called from an event handler')
 
-            while True:
-                self._collect(wait = True)
-                if not self._queue: break
-                self._dispatch()
-            self.save()
+                while True:
+                    self._collect(wait = True)
+                    if not self._queue: break
+                    self._dispatch()
+                self.save()
+        finally:
+            self._hurried = False
         return self
 
     def _wake(self, future):
@@ -253,6 +278,8 @@ class MemoryList:
             if self._turns or self._dispatching or self._closed: return
 
             applied = False
+            self._queue.extend((None, callback) for callback in self._deferred)
+            self._deferred.clear()
             try:
                 while True:
                     self._collect(wait = False)
@@ -396,5 +423,5 @@ class MemoryList:
     def close(self):
         """ Applies and persists the pending jobs (the executor and the applier belong to the
             `MemoryManager`) : nothing is applied between two turns anymore """
-        self.flush()
+        self.flush(hurried = True)
         self._closed = True

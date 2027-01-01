@@ -138,7 +138,7 @@ class InnerPolicy:
               copies of the messages of the parent too) — applied by the caller running the agent
             - family    : the family of cards of the inner conversations of the tool (`None` : none) : its name (the
               prefix of the root of each inner conversation, `{family}-{inner_id}`), or its description `{name, kind,
-              description, cap, name_bonus}` (declared to the agent by the memory of the cards)
+              description, cap, name_bonus, index}` (declared to the agent by the memory of the cards)
             - copies    : the number of messages of the parent copied at the start of its first session
             - summaries : the number of summaries of the inner conversation given back to the parent at its resumption
             - budget / idle_timeout : the limits of the inner conversation, applied by the caller (`budget` : a `dict`)

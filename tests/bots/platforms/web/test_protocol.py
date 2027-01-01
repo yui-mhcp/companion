@@ -195,14 +195,13 @@ def test_upload(asserts):
 
     asserts.assert_equal(Upload(id = PHOTO_ID, mime = 'image/jpeg', payload = PHOTO, ref = 'u1'), message)
     asserts.assert_equal('jpg', message.extension)
-    asserts.assert_equal(protocol.IMAGE, message.kind)
 
 def test_document_upload(asserts):
     """ A document is uploaded like an image, with the name of its file """
     message = decode(_upload({'mime' : 'application/pdf', 'name' : 'Rapport annuel.pdf'}))
-    asserts.assert_equal(('pdf', protocol.DOCUMENT, 'Rapport annuel.pdf'), (message.extension, message.kind, message.name))
+    asserts.assert_equal(('pdf', 'Rapport annuel.pdf'), (message.extension, message.name))
     for mime in protocol.DOCUMENT_TYPES:
-        assert decode(_upload({'mime' : mime})).kind == protocol.DOCUMENT
+        assert decode(_upload({'mime' : mime})).extension == protocol.DOCUMENT_TYPES[mime]
 
 def test_upload_id_is_the_sha256_of_the_content(asserts):
     import hashlib

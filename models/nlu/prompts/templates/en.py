@@ -145,7 +145,11 @@ _default_formats    = {
             {{- "<memory_index>\n" -}}
         {%- endif -%}
 
-        {{- "The other cards of your memory, drawn from your past conversations (one line per card: its name — what it tells). Under the name of a permanent card, its detailed cards." -}}
+        {{- "The other cards of your memory, drawn from your past conversations (one line per card: its name — what it tells). " -}}
+        {%- if memory_index[0]['compact'] -%}
+            {{- "When the name of a card already says its subject, it is only named, next to others on the same line. " -}}
+        {%- endif -%}
+        {{- "Under the name of a permanent card, its detailed cards." -}}
         {%- if memory_index[0]['read'] -%}
             {{- " You only see their description here, not their content: as soon as your answer depends on a detail of one of these cards (a name, a date, a number, an opinion…), first call the `read` tool with its name; if the information is not there, simply say that you don't know." -}}
         {%- endif -%}

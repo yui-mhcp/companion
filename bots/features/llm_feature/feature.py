@@ -152,6 +152,8 @@ class LLMFeature(ProcessFeature):
         inner conversation (`Message.inner`) is a turn of an inner conversation of the model (`inner_id`), the roles of the policies
         of the tools are given at each request (`roles` : the admins of the bot).
     """
+    tells_progress  = True
+
     def __init__(self,
                  *,
                  use_documents  = True,

@@ -237,7 +237,7 @@ def test_a_busy_turn_waits_for_the_release_of_the_agent(asserts):
     async def main():
         task = asyncio.ensure_future(_text(bot))
         for _ in range(100):
-            if bot.of_type(Notice): break
+            if llm.release is not None: break     # the turn is waiting : a release before it would be missed
             await asyncio.sleep(0.01)
         llm.released()
         await asyncio.wait_for(task, timeout = 5)
@@ -507,7 +507,7 @@ def test_the_files_of_an_exchange_are_the_same_at_every_try():
     async def main():
         task = asyncio.ensure_future(bot.handle_text(room('Totoro, regarde')))
         for _ in range(100):
-            if bot.of_type(Notice): break
+            if llm.release is not None: break     # the turn is waiting : a release before it would be missed
             await asyncio.sleep(0.01)
         llm.released()
         await asyncio.wait_for(task, timeout = 5)

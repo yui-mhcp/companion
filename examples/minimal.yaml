@@ -3,6 +3,8 @@ name: companion_minimal
 
 target: llm
 templates: persona.yaml         # who the companion is (next to this file)
+bot:
+  avatar: avatar                # her 3D avatar, a folder next to this file (remove these 2 lines : no avatar)
 
 roles:
   conversation:

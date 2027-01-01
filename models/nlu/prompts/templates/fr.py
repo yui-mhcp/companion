@@ -165,7 +165,11 @@ _default_formats    = {
             {{- "<index_memoire>\n" -}}
         {%- endif -%}
 
-        {{- "Les autres fiches de ta mémoire, tirées de vos conversations passées (une ligne par fiche : son nom — ce qu'elle permet de savoir). Sous le nom d'une fiche permanente, ses fiches détaillées." -}}
+        {{- "Les autres fiches de ta mémoire, tirées de vos conversations passées (une ligne par fiche : son nom — ce qu'elle permet de savoir). " -}}
+        {%- if memory_index[0]['compact'] -%}
+            {{- "Quand le nom d'une fiche dit déjà son sujet, elle est seulement nommée, à côté d'autres sur la même ligne. " -}}
+        {%- endif -%}
+        {{- "Sous le nom d'une fiche permanente, ses fiches détaillées." -}}
         {%- if memory_index[0]['read'] -%}
             {{- " Tu ne vois ici que leur description, pas leur contenu : dès que ta réponse dépend d'un détail d'une de ces fiches (un nom, une date, un chiffre, un avis…), appelle d'abord l'outil `read` avec son nom ; si l'information n'y est pas, dis simplement que tu ne sais pas." -}}
         {%- endif -%}

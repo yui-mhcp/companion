@@ -1,0 +1,102 @@
+/* What every view shares : the round buttons, the chips, the tags, the dialogs over the app. */
+.icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem; height: 2.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.icon-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.icon-btn:disabled { opacity: 0.4; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.chip svg { width: 0.95rem; height: 0.95rem; }
+.chip:hover { color: var(--text); background: var(--surface-2); }
+.chip--danger { color: var(--danger); }
+.chip--danger:hover { color: var(--danger); }
+.chip--solid { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+.chip--solid:hover:not(:disabled) { background: var(--danger); color: var(--on-accent); filter: brightness(1.08); }
+.chip:disabled { opacity: 0.5; cursor: default; }
+.chip--accent.chip--solid { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chip--accent.chip--solid:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); filter: brightness(1.08); }
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tag--ok { background: color-mix(in srgb, var(--ok) 20%, var(--surface)); color: var(--ok); }
+.tag--warn { background: color-mix(in srgb, var(--warn) 20%, var(--surface)); color: var(--warn); }
+.tag--danger { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); color: var(--danger); }
+
+/* The confirmation sheet : a dialog over the app. */
+.sheet {
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: 0 1rem 3rem var(--shadow);
+}
+.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
+.sheet__body { display: flex; flex-direction: column; gap: 0.7rem; padding: 1rem 1.1rem; }
+.sheet__title { margin: 0; font-size: 1rem; font-weight: 800; }
+.sheet__text { margin: 0; color: var(--text-2); font-size: 0.9rem; white-space: pre-line; }
+.sheet__label { display: flex; flex-direction: column; gap: 0.3rem; color: var(--text-2); font-size: 0.85rem; font-weight: 700; }
+.sheet__label[hidden] { display: none; }
+.sheet__input {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+.sheet__row { display: flex; justify-content: flex-end; gap: 0.5rem; }
+
+/* ── Lightbox ─────────────────────────────────────────────────────────────── */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.88);
+  cursor: zoom-out;
+}
+.lightbox img { max-width: 100%; max-height: 100%; border-radius: 0.6rem; object-fit: contain; }
+.lightbox__close {
+  position: absolute;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  background: var(--surface-2);
+  color: var(--text);
+}

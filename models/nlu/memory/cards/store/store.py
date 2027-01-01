@@ -32,8 +32,8 @@
 
     **Line ids** (`line_ids`, the store of a shared layer) : every line gets a stable id (`Card.ids = {line : [id,
     version]}`, `S{n}`), assigned before it is journaled (`_identify`). A line kept or moved word for word keeps its id,
-    a line replacing a single line of its card keeps the id of that line with its version incremented, any other line
-    gets a new id. A layer is written by `seed` and `put` (an admin, a publication).
+    a line whose theme alone changes keeps its id and its version, a line replacing a single line of its card keeps the
+    id of that line with its version incremented, any other line gets a new id. A layer is written by `seed` and `put` (an admin, a publication).
 
     `CardStore.open(directory)` : the store of a directory, one instance per directory (an in-memory owner gets a new
     store).
@@ -44,6 +44,7 @@ import threading
 
 from ...utils import MEMORY_DIR, get_memory_log
 from ..card import AGENDA, Card, AgendaEntry, CardState
+from ..themes import strip_theme
 from .apply import accepted, commit_records, group_cards, log_commit, record as _record, regroup_records
 from .grouping import GROUP
 from .index import CardIndex, card_lines
@@ -270,9 +271,10 @@ class CardStore:
             name    = record['card']
             before  = current.get(name, {})
             lines   = [line for line in record['state'].get('content', '').split('\n') if line.strip()]
+            themed  = _rethemed(before, lines)
             if not renames and record['op'] != GROUP:
-                removed = [line for line in before if line not in lines]
-                added   = [line for line in lines if line not in before and line not in index]
+                removed = [line for line in before if line not in lines and line not in themed.values()]
+                added   = [line for line in lines if line not in before and line not in index and line not in themed]
                 if len(removed) == 1 and len(added) == 1: renames = {added[0] : removed[0]}
 
             ids = {}
@@ -281,6 +283,8 @@ class CardStore:
                 old = renames.get(line, None)
                 if line in before:
                     ids[line] = list(before[line])
+                elif line in themed:
+                    ids[line] = list(before[themed[line]])
                 elif old is not None and (old in before or old in index):
                     previous  = before.get(old, None) or index[old]
                     ids[line] = [previous[0], previous[1] + 1]
@@ -436,6 +440,18 @@ class CardStore:
 
 def _store_path(directory):
     return os.path.abspath(os.path.join(directory, MEMORY_DIR, STORE_DIR))
+
+def _rethemed(before, lines):
+    """ `{line : its previous form}` : the lines of `lines` which are a line of `before` gone from them, but for its theme """
+    kept, gone = set(lines), {}
+    for line in before:
+        if line not in kept: gone.setdefault(strip_theme(line).strip(), []).append(line)
+    themed = {}
+    for line in lines:
+        if line in before or line in themed: continue
+        previous = gone.get(strip_theme(line).strip(), None)
+        if previous: themed[line] = previous.pop(0)
+    return themed
 
 def _agenda_ids(agenda):
     """ The seeded `agenda` with an id per entry : the explicit ones kept (unique, else a `ValueError`),

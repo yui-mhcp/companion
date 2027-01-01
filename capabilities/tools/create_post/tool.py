@@ -64,6 +64,8 @@ logger = logging.getLogger(__name__)
 
 # the family of the cards of its inner conversations
 POST_FAMILY = 'post'
+# their single entry in the index of the memory
+POST_INDEX  = 'posts'
 # the name of an inner conversation : the minute of its opening
 NAME_FORMAT = '%Y-%m-%d-%Hh%M'
 # the values of the editable choice of the image
@@ -252,7 +254,9 @@ class CreatePost(InnerTool):
              '`finish()`. You may also abandon with `abandon(reason)`.'
     )
     policy  = InnerPolicy(
-        approve_open = (ADMIN, ), approve_close = (ADMIN, ), family = {'name' : POST_FAMILY, 'kind' : POST_FAMILY}
+        approve_open = (ADMIN, ), approve_close = (ADMIN, ), family = {
+            'name' : POST_FAMILY, 'kind' : POST_FAMILY, 'index' : POST_INDEX
+        }
     )
 
     def __init__(self, function = None, *, targets = None, ** kwargs):

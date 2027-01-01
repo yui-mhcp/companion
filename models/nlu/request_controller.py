@@ -14,7 +14,7 @@ import inspect
 import logging
 
 from loggers import timer
-from utils import time_to_string
+from utils import generation_to_string, time_to_string
 from .parsers import text_delta
 
 logger = logging.getLogger(__name__)
@@ -259,7 +259,7 @@ class RequestController:
             if not stream.is_aborted(): stream.abort()
             return
 
-        t0 = time.time()
+        t0 = time.perf_counter()
         last_tokens = None
         for i, tokens in enumerate(stream):
             if self.is_aborted():
@@ -272,21 +272,19 @@ class RequestController:
             if emit and not self.update(item):
                 if logger.isEnabledFor(logging.INFO):
                     logger.info('[LLM] Inference interrupted after {}'.format(
-                        time_to_string(time.time() - t0)
+                        time_to_string(time.perf_counter() - t0)
                     ))
                 return
 
             if i == 0 and logger.isEnabledFor(logging.INFO):
                 logger.info('[LLM] Time-to-first token : {}'.format(
-                    time_to_string(time.time() - t0)
+                    time_to_string(time.perf_counter() - t0)
                 ))
 
         if last_tokens is not None and logger.isEnabledFor(logging.INFO):
-            t1 = time.time()
-            n  = sum(sum(len(beam) for beam in beams) for beams in last_tokens)
-            logger.info('[LLM] {} tokens generated in {} ({:.3f} tokens/sec)'.format(
-                n, time_to_string(t1 - t0), n / (t1 - t0)
-            ))
+            seconds = time.perf_counter() - t0
+            n       = sum(sum(len(beam) for beam in beams) for beams in last_tokens)
+            logger.info('[LLM] {}'.format(generation_to_string(n, seconds)))
 
     def close(self):
         """

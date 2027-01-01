@@ -199,3 +199,42 @@ def test_the_flags_of_the_vocabulary_are_not_pickled():
     words = np.full(100_000, LETTER | LEAD, dtype = 'uint8')
     guard = RepetitionGuard([[1, 2, 3, 4]], words = words, multiplier = 1.)
     assert len(pickle.dumps(guard)) < 10_000
+
+
+# --- `measure` : the penalties replayed on the generated tokens ---------------------------------------
+
+_MEASURED = {
+    'multiplier' : 1., 'base' : 2., 'allowed' : 2, 'opening_multiplier' : 1., 'opening_base' : 2., 'opening_allowed' : 2
+}
+
+@pytest.mark.parametrize('stale', [0, 1])
+@pytest.mark.parametrize('tokens', [
+    [1, 2, 3, 4, 5, 6], [1, 2, 3, 9, 8, 7], [9, 2, 3, 4, 9, 9, 9], [7, 50, 1, 2, 3], [9]
+])
+def test_measure_replays_the_penalties_of_the_runtime(stale, tokens):
+    """ The same penalties as those subtracted from the logits, the runtime giving its history `stale` tokens late """
+    build = lambda: RepetitionGuard([[1, 2, 3, 4, 5, 6]], openings = [[1, 2, 3]], breaks = [50], stale = stale, ** _MEASURED)
+    guard = build()
+    steps = [_step(guard, tokens[: max(0, i - stale)]) for i in range(len(tokens) + 1)]
+    highest = [max(step.values(), default = 0.) for step in steps]
+
+    assert build().measure(tokens) == {
+        'steps' : len(tokens), 'penalized' : sum(1 for v in highest[: -1] if v),
+        'left'  : sum(1 for step, token in zip(steps, tokens) if step and token not in step),
+        'max'   : max(highest[: -1]), 'tail' : max(highest[: -1][-3 :]), 'end' : highest[-1]
+    }
+
+def test_measure_tells_a_copy_from_an_answer_leaving_it():
+    guard = RepetitionGuard([[1, 2, 3, 4, 5, 6]], multiplier = 1., base = 2., allowed = 2, stale = 0)
+    assert guard.measure([1, 2, 3, 4]) == {'steps' : 4, 'penalized' : 2, 'left' : 0, 'max' : 2., 'tail' : 2., 'end' : 4.}
+    assert guard.measure([1, 2, 9, 9, 9, 9]) == {'steps' : 6, 'penalized' : 1, 'left' : 1, 'max' : 1., 'tail' : 0., 'end' : 0.}
+
+def test_measure_leaves_the_end_of_the_message_out_and_the_guard_unchanged():
+    guard = RepetitionGuard([[1, 2, 3, 4]], multiplier = 1., base = 2., allowed = 2, stale = 0, ends = [90])
+    _replay(guard, [[1], [1, 2]])
+    before = guard.penalties()
+
+    record = guard.measure([1, 2, 90])
+    assert record == guard.measure([1, 2]) and record['steps'] == 2 and record['end'] == 1.
+    assert before and guard.penalties() == before
+    assert guard.measure([]) == {'steps' : 0, 'penalized' : 0, 'left' : 0, 'max' : 0., 'tail' : 0., 'end' : 0.}

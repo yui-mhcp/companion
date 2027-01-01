@@ -11,7 +11,7 @@
 
 """
     The options of the `cards` memory given as a `dict` over defaults (`grouping`, `views`, `prefetch`, `agenda`,
-    `documents`, `publish`) or as the kwargs of a task (`writer`, `themer`).
+    `documents`, `publish`) or as the kwargs of a task (`writer`, `themer`, `reorganizer`).
 """
 
 def resolve_options(name, value, defaults, *, nested = (), optional = False):

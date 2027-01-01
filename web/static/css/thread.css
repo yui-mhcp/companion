@@ -1,0 +1,284 @@
+/* ── Thread ───────────────────────────────────────────────────────────────── */
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.thread__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: 100%;
+  max-width: var(--column);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 1.2rem max(1rem, env(safe-area-inset-right)) 1.2rem max(1rem, env(safe-area-inset-left));
+}
+
+.thread__empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+.thread__empty .avatar { margin-bottom: 0.8rem; }
+.thread__empty img {
+  width: 6rem; height: 6rem;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 3px var(--accent), 0 0.8rem 2rem var(--shadow);
+}
+.thread__empty-title { margin: 0; font-family: var(--font-title); font-size: 1.6rem; font-weight: 700; }
+.thread__empty-hint { margin: 0; color: var(--text-2); }
+
+.msg { display: flex; flex-direction: column; min-width: 0; animation: rise 0.18s ease; }
+@keyframes rise { from { opacity: 0; transform: translateY(0.3rem); } to { opacity: 1; transform: none; } }
+
+/* The user's messages : bubbles, on the right. Their text is selectable and keeps its lines. */
+.msg--user { align-self: flex-end; align-items: flex-end; max-width: var(--bubble-max); gap: 0.35rem; }
+.msg__bubble {
+  display: flex;
+  gap: 0.45rem;
+  padding: 0.6rem 0.95rem;
+  border-radius: var(--radius) var(--radius) 0.35rem var(--radius);
+  background: var(--user-bubble);
+  color: var(--text);
+}
+.msg__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg__voice { display: inline-flex; align-items: center; color: var(--text-2); }
+.msg__voice svg { width: 1rem; height: 1rem; margin-top: 0.3rem; }
+.msg--user.is-pending .msg__bubble { opacity: 0.65; }
+
+.msg__images { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+.msg__image {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.msg__image img { width: 7rem; height: 7rem; object-fit: cover; }
+.msg__image.is-missing img { visibility: hidden; }
+
+/* A document attached to a message (in the thread) or to the draft : its icon and its name. */
+.doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 16rem;
+  min-height: 2.6rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.doc-chip svg { flex: none; width: 1.15rem; height: 1.15rem; fill: none; stroke: var(--text-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.doc-chip__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.doc-chip:hover { border-color: var(--text-3); }
+
+/* The answers of the assistant : bubbles, on the left, introduced by its avatar. A bubble fits its
+   text ; `max-width: 100%` bounds it when a wide block (code, table) would push it further — that
+   block then scrolls inside the bubble. */
+.msg--bot { align-self: flex-start; align-items: flex-start; max-width: var(--bubble-max); gap: 0.3rem; }
+.msg--bot .msg__body {
+  max-width: 100%;
+  padding: 0.6rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) var(--radius) 0.35rem;
+  background: var(--bot-bubble);
+}
+.msg__author {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.msg__author img { width: 1.6rem; height: 1.6rem; border-radius: 50%; object-fit: cover; }
+.msg__body { overflow-wrap: anywhere; }
+.msg--bot.is-speaking .msg__author img { box-shadow: 0 0 0 2px var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.msg--bot.is-interrupted .msg__body { color: var(--text-2); }
+
+/* the caret of a streamed answer */
+.msg--bot.is-streaming .msg__body > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em; height: 1em;
+  margin-left: 0.15em;
+  vertical-align: -0.12em;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: blink 1s steps(2, start) infinite;
+}
+.msg--bot.is-interrupted .msg__body > :last-child::after { display: none; }
+@keyframes blink { to { visibility: hidden; } }
+
+.msg__actions { display: flex; gap: 0.4rem; opacity: 0.75; }
+.msg__actions:hover, .msg__actions:focus-within { opacity: 1; }
+
+/* What happens to an exchange : typing, waiting, failed, interrupted. */
+.meta { display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: var(--text-3); }
+.meta--pending, .meta--waiting { align-self: flex-end; }
+.meta--error { color: var(--danger); font-weight: 600; }
+.meta--interrupted { font-style: italic; }
+.meta--activity { font-style: italic; animation: activity 1.6s ease-in-out infinite; }
+@keyframes activity { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+.meta--typing { gap: 0.3rem; padding: 0.5rem 0; }
+.meta--typing span {
+  width: 0.5rem; height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-3);
+  animation: typing 1.2s ease-in-out infinite;
+}
+.meta--typing span:nth-child(2) { animation-delay: 0.15s; }
+.meta--typing span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-0.2rem); } }
+
+/* The models of an answer downloaded, then loaded. */
+.meta--loading {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  width: 100%;
+  max-width: 24rem;
+  padding: 0.5rem 0;
+}
+.loading__head { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--text); font-weight: 700; }
+.loading__percent { font-variant-numeric: tabular-nums; }
+.loading__detail, .loading__note { margin: 0; }
+.loading__detail { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.loading__bar {
+  appearance: none;
+  width: 100%; height: 0.5rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.loading__bar::-webkit-progress-bar { background: var(--surface-3); }
+/* each engine drops a list holding the selector of another one */
+.loading__bar::-webkit-progress-value { border-radius: 999px; background: var(--accent); transition: width 0.5s linear; }
+.loading__bar::-moz-progress-bar { border-radius: 999px; background: var(--accent); }
+
+.notice {
+  align-self: center;
+  max-width: 90%;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+/* The messages of the other members of a room : on the left, under the name of their author. */
+.msg--other { align-self: flex-start; align-items: flex-start; max-width: var(--bubble-max); gap: 0.3rem; }
+.msg--other .msg__bubble {
+  border: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) var(--radius) 0.35rem;
+  background: var(--surface-2);
+}
+.msg--other .msg__images { justify-content: flex-start; }
+.msg__author--member { padding-left: 0.2rem; }
+
+/* The messages of an agent taking part in a workshop : an answer (see `.msg--bot`) marked by its color, a stripe and
+   its tag. */
+.msg--agent .msg__body {
+  border-color: color-mix(in srgb, var(--agent) 40%, var(--border));
+  border-left: 3px solid var(--agent);
+}
+.msg--agent .msg__images { justify-content: flex-start; }
+.msg__agent { margin-left: 0.4rem; background: color-mix(in srgb, var(--agent) 18%, var(--surface)); color: var(--agent); }
+
+/* What the calls of an answer showed, under it : a chip each, the one on screen marked. */
+.view-chips { display: flex; flex-wrap: wrap; align-self: flex-start; gap: 0.4rem; max-width: 100%; }
+.view-chip { max-width: 100%; }
+.view-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+.block-grid__cell.is-marked { box-shadow: inset 0 0 0 2px currentColor; }
+
+/* ── Session boundary : what follows belongs to a new session ────────────── */
+.separator {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.separator::before, .separator::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+/* ── Wide screens : a little more air ─────────────────────────────────────── */
+@media (min-width: 900px) {
+  .thread__inner { padding-top: 2rem; }
+}
+
+/* ── Markdown ─────────────────────────────────────────────────────────────── */
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 0.75em; }
+.md .md-heading { margin: 1.1em 0 0.45em; line-height: 1.3; font-weight: 800; }
+.md h3 { font-size: 1.2em; }
+.md h4 { font-size: 1.08em; }
+.md h5, .md h6 { font-size: 1em; }
+.md ul, .md ol { margin: 0 0 0.75em; padding-left: 1.4em; }
+.md li { margin: 0.2em 0; }
+.md li > p { margin: 0; }
+.md li::marker { color: var(--text-3); }
+.md strong { font-weight: 800; }
+.md a { color: var(--link); text-decoration: underline; text-underline-offset: 0.15em; }
+.md hr { margin: 1.1em 0; border: none; border-top: 1px solid var(--border); }
+.md blockquote {
+  margin: 0 0 0.75em;
+  padding: 0.1em 0 0.1em 0.9em;
+  border-left: 3px solid var(--accent);
+  color: var(--text-2);
+}
+.md-inline-code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.35em;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+.md-code {
+  position: relative;
+  margin: 0 0 0.75em;
+  padding: 0.8em 1em;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--code-bg);
+  overflow-x: auto;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.md-code code { font-family: var(--font-mono); white-space: pre; }
+.md-code[data-lang]::before {
+  content: attr(data-lang);
+  display: block;
+  margin-bottom: 0.4em;
+  color: var(--text-3);
+  font-family: var(--font-body);
+  font-size: 0.85em;
+  font-weight: 700;
+  text-transform: lowercase;
+}
+.md-table { margin: 0 0 0.75em; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 0.9em; }
+.md th, .md td { padding: 0.4em 0.75em; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.md th { background: var(--surface-2); font-weight: 800; }

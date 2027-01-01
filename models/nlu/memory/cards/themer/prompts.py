@@ -18,9 +18,6 @@
         - `QUERY`   : the user message : the card, its numbered lines (its lines themed by the card itself), and the
                       themes already waiting in the card with their lines (`WAITING`, not numbered) — `str.format`
                       templates
-        - `MERGE_TOOLS` / `MERGE_QUERY` : the same, for a card whose lines all wait under themes too small to become a
-                      sub-card (the **merge** : its lines numbered with their current theme, its sub-cards listed, see
-                      `task.py`)
         - `THEME_TOOL`  : the docstring of the tool `theme`
         - `REVIEW`  : the output of the program when it raises a problem (`output` : one line per problem —
                       `bad_name`, `too_long`, `own`, `missing` (the lines without theme, each one with its text) —,
@@ -124,96 +121,6 @@ theme("equipment", [L12, L13], description="The cooking equipment of Marc")
 ```'''
 )
 
-MERGE_TOOLS = Translation(
-    fr = r'''# Ta tâche
-
-On te montre une fiche trop longue, ses lignes numérotées `L1`, `L2`… avec leur thème actuel. Ces thèmes sont trop petits : aucun ne rassemble assez de lignes pour devenir une sous-fiche, alors toutes les lignes restent dans la fiche. Donne à chaque ligne un thème plus large, en regroupant les lignes qui parlent d'un même sujet. Écris un programme Python :
-
-```python
-{{ python_signatures }}
-```
-
-Avant chaque appel, un commentaire `# thème : ce que ces lignes ont en commun`.
-
-# Règles
-
-1. Chaque ligne reçoit un thème, un seul. Cite les lignes par leur numéro, ne les recopie jamais.
-2. Un thème rassemble plusieurs lignes, au moins trois quand c'est possible. Regroupe les petits sujets voisins sous un sujet plus large qui les couvre tous. Une ligne garde un thème à elle seulement si son sujet n'a rien de commun avec les autres lignes. Jamais de fourre-tout (« divers », « autres », « général »), ni le sujet de la fiche entière.
-3. Quand des lignes parlent du sujet d'une sous-fiche existante, donne-leur son nom exact : elles y seront rangées.
-4. Le nom d'un thème est en français, même si les lignes citent des termes dans une autre langue.
-
-# Exemple
-
-Fiche `user-cuisine` (Marc : cuisine). Sous-fiche existante : `equipement` (L'équipement de cuisine de Marc).
-L1 (levain) : Son levain s'appelle Gaston, il a 3 ans.
-L2 (croute) : Rate souvent la cuisson de la croûte.
-L3 (seigle) : Veut essayer le pain de seigle.
-L4 (libanais) : Restaurant préféré : un libanais près de chez lui.
-L5 (japonais) : Va au restaurant japonais avec sa sœur une fois par mois.
-L6 (pizza) : Commande une pizza le dimanche soir.
-L7 (robot) : A acheté un robot pâtissier en 2026.
-
-```python
-# pain : le pain au levain qu'il fait lui-même
-theme("pain", [L1, L2, L3], description="Le pain au levain de Marc")
-# restaurants : où et quand il mange dehors ou commande
-theme("restaurants", [L4, L5, L6], description="Les restaurants et les commandes de Marc")
-# equipement : la sous-fiche existante de ses ustensiles
-theme("equipement", [L7], description="L'équipement de cuisine de Marc")
-```''',
-    en = r'''# Your task
-
-You are shown a card that is too long, its lines numbered `L1`, `L2`… with their current theme. These themes are too small: none of them gathers enough lines to become a sub-card, so every line stays in the card. Give each line a broader theme, grouping the lines that talk about the same topic. Write a Python program:
-
-```python
-{{ python_signatures }}
-```
-
-Before each call, a comment `# theme: what these lines have in common`.
-
-# Rules
-
-1. Each line gets a theme, a single one. Cite the lines by their number, never copy them.
-2. A theme gathers several lines, at least three when possible. Group the small neighbouring topics under a broader topic that covers them all. A line keeps a theme of its own only if its topic has nothing in common with the other lines. Never a catch-all ("misc", "other", "general"), nor the topic of the whole card.
-3. When lines talk about the topic of an existing sub-card, give them its exact name: they will be moved into it.
-4. The name of a theme is in English, even if the lines quote terms in another language.
-
-# Example
-
-Card `user-cooking` (Marc: cooking). Existing sub-card: `equipment` (The cooking equipment of Marc).
-L1 (starter): His sourdough starter is called Gaston, it is 3 years old.
-L2 (crust): Often fails the baking of the crust.
-L3 (rye): Wants to try rye bread.
-L4 (lebanese): Favourite restaurant: a Lebanese one near his home.
-L5 (japanese): Goes to a Japanese restaurant with his sister once a month.
-L6 (pizza): Orders a pizza on Sunday evenings.
-L7 (mixer): Bought a stand mixer in 2026.
-
-```python
-# bread: the sourdough bread he bakes himself
-theme("bread", [L1, L2, L3], description="The sourdough bread of Marc")
-# restaurants: where and when he eats out or orders
-theme("restaurants", [L4, L5, L6], description="The restaurants and the orders of Marc")
-# equipment: the existing sub-card of his utensils
-theme("equipment", [L7], description="The cooking equipment of Marc")
-```'''
-)
-
-MERGE_QUERY = Translation(
-    fr = "Fiche `{name}` ({description}), {n} lignes à regrouper. Le nom d'un thème : au plus {max_name} caractères.{children}{waiting}\n\nSes lignes, avec leur thème actuel :\n{lines}",
-    en = 'Card `{name}` ({description}), {n} lines to group. The name of a theme: at most {max_name} characters.{children}{waiting}\n\nIts lines, with their current theme:\n{lines}'
-)
-
-# the sub-cards of a card merged (`{children}` of `MERGE_QUERY`, empty without any)
-CHILDREN    = Translation(
-    fr = '\n\nSes sous-fiches existantes (un thème à leur nom range les lignes dedans) :\n{children}',
-    en = '\n\nIts existing sub-cards (a theme of their name moves the lines into them):\n{children}'
-)
-CHILD       = Translation(fr = '`{name}` : {description}', en = '`{name}`: {description}')
-
-# a numbered line of a merge, with its current theme
-MERGE_LINE  = Translation(fr = 'L{k} ({theme}) : {line}', en = 'L{k} ({theme}): {line}')
-
 QUERY   = Translation(
     fr = "Fiche `{name}` ({description}), {n} lignes. Le nom d'un thème : au plus {max_name} caractères.{waiting}\n\nSes lignes :\n{lines}",
     en = 'Card `{name}` ({description}), {n} lines. The name of a theme: at most {max_name} characters.{waiting}\n\nIts lines:\n{lines}'
@@ -276,27 +183,17 @@ class ThemerPrompts:
         self.waiting_theme  = get_translation(WAITING_THEME, lang)
         self.theme_tool = THEME_TOOL
         self.review = {key : get_translation(text, lang) for key, text in REVIEW.items()}
-        self.merge_tools    = get_translation(MERGE_TOOLS, lang)
-        self.merge_query    = get_translation(MERGE_QUERY, lang)
-        self.merge_line = get_translation(MERGE_LINE, lang)
-        self.children   = get_translation(CHILDREN, lang)
-        self.child      = get_translation(CHILD, lang)
 
     def __repr__(self):
         return '<ThemerPrompts lang={}>'.format(self.lang)
 
-    def parts(self, merge = False):
-        """ What defines the prompt (the digest of `prompt_version`) : with `merge`, the texts of the merge too """
-        parts = {
+    def parts(self):
+        """ What defines the prompt (the digest of `prompt_version`) """
+        return {
             'system' : self.system, 'tools' : self.tools, 'query' : self.query, 'line' : self.line,
             'waiting' : self.waiting, 'waiting_theme' : self.waiting_theme,
             'theme_tool' : get_translation(self.theme_tool, self.lang), 'review' : self.review, 'lead' : LEAD
         }
-        if merge: parts.update({
-            'merge_tools' : self.merge_tools, 'merge_query' : self.merge_query, 'merge_line' : self.merge_line,
-            'children' : self.children, 'child' : self.child
-        })
-        return parts
 
 def get_prompts(lang = None):
     """ The `ThemerPrompts` of `lang` (French for another language) """

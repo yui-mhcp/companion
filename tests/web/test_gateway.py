@@ -26,6 +26,7 @@ import os
 import re
 import sys
 import json
+import time
 import subprocess
 
 import pytest
@@ -38,7 +39,7 @@ from fastapi.testclient import TestClient
 from web import auth, gateway, icon_asset, theme_asset
 from web.gateway import add_user, cookie_name, create_gateway, delete_user
 from web.auth import ACCOUNT_FAILURES, MAX_LOGIN_ATTEMPTS, AccountThrottle, LoginAttempts, hash_password
-from web.users import UsersFile, UsersStore
+from web.users import INVITE_TTL, UsersFile, UsersStore
 
 SECRET  = 'cookie-secret'
 ORIGIN  = 'http://testserver'
@@ -100,7 +101,7 @@ def test_a_session_sees_the_bot_off():
 def test_the_wake_up_may_be_reserved_to_the_admins(monkeypatch):
     users = {'anna' : _account('password-1'), 'root' : {** _account('password-2'), 'user_id' : 'root', 'token' : 'token-root', 'is_admin' : True}}
     sent = []
-    monkeypatch.setattr(gateway, 'send_magic_packet', lambda mac, broadcast: sent.append(mac))
+    monkeypatch.setattr(gateway.machine, 'send_magic_packet', lambda mac, broadcast: sent.append(mac))
     client = _client(users, mac = 'aa:bb:cc:dd:ee:ff', wake = 'admins')
 
     _login(client)
@@ -129,8 +130,8 @@ def test_an_expired_cookie_is_refused(monkeypatch):
     client = _client({'anna' : _account('password-1')})
     _login(client)
 
-    later = gateway.time.time() + gateway.DEFAULT_COOKIE_MAX_AGE + 1
-    monkeypatch.setattr(gateway.time, 'time', lambda: later)
+    later = time.time() + gateway.state.DEFAULT_COOKIE_MAX_AGE + 1
+    monkeypatch.setattr(time, 'time', lambda: later)
     assert client.get('/auth/verify').status_code == 401
 
 
@@ -210,13 +211,13 @@ def test_the_failures_of_an_account_slow_it_down_whatever_the_client(monkeypatch
         assert response.status_code == 401
     assert _login(client).status_code == 429
 
-    later = gateway.time.time() + 2
-    monkeypatch.setattr(gateway.time, 'time', lambda: later)
+    later = time.time() + 2
+    monkeypatch.setattr(time, 'time', lambda: later)
     assert _login(client).status_code == 303
 
 def test_the_throttle_delay_grows_and_is_bounded(monkeypatch):
     now = 1_000_000.0
-    monkeypatch.setattr(gateway.time, 'time', lambda: now)
+    monkeypatch.setattr(time, 'time', lambda: now)
     throttle = AccountThrottle(threshold = 2, max_delay = 8)
     for _ in range(2): throttle.failed('Anna')
     assert throttle.wait('anna') == 1
@@ -227,7 +228,7 @@ def test_the_throttle_delay_grows_and_is_bounded(monkeypatch):
 
 def test_the_attempts_table_forgets_the_old_ones(monkeypatch):
     now = 1_000_000.0
-    monkeypatch.setattr(gateway.time, 'time', lambda: now)
+    monkeypatch.setattr(time, 'time', lambda: now)
     attempts = LoginAttempts(window = 300)
     attempts.failures.update({'old' : [now - 301], 'recent' : [now - 1]})
 
@@ -253,7 +254,7 @@ def test_a_new_user_is_written_and_only_admin_on_request(tmp_path, monkeypatch, 
     assert users['sophie']['password'].startswith('scrypt$') and len(users['sophie']['token']) == 64
     # the previous version is kept, the file stays private
     assert 'sophie' not in json.loads(open(path + '.bak').read())
-    assert os.stat(path).st_mode & 0o077 == 0
+    if os.name == 'posix': assert os.stat(path).st_mode & 0o077 == 0
 
 def test_a_new_password_is_long_enough(tmp_path, monkeypatch):
     monkeypatch.setattr('getpass.getpass', lambda prompt = '': 'short')
@@ -311,7 +312,7 @@ def test_a_refusal_is_told_in_the_language_of_the_deployment(tmp_path):
     add_user('sophie', invite = True, filename = path)
     client = _client(UsersFile(path), store = UsersStore(path), lang = 'fr')
     users = json.loads(open(path).read())
-    invite, digest = gateway.generate_invite()
+    invite, digest = auth.generate_invite()
     users['sophie']['invite']['hash'] = digest
     with open(path, 'w') as file: json.dump(users, file)
 
@@ -336,7 +337,7 @@ def test_the_icon_and_the_theme_are_public(tmp_path):
         assert client.get(url).status_code == 200, url
     assert client.get('/apple-touch-icon.png').content == b'\x89PNG an icon'
     # the rest of `/static` stays gated
-    assert client.get('/static/styles.css').status_code == 401
+    assert client.get('/static/css/base.css').status_code == 401
 
 def test_the_login_form_shows_the_icon_and_the_theme(tmp_path):
     icon = _icon(tmp_path)
@@ -446,8 +447,8 @@ def test_an_action_on_the_accounts_asks_the_password_again(tmp_path):
 def test_the_elevation_expires(tmp_path, monkeypatch):
     client, path = _accounts_client(tmp_path)
     _elevate(client)
-    later = gateway.time.time() + gateway.ELEVATION_TTL + 1
-    monkeypatch.setattr(gateway.time, 'time', lambda: later)
+    later = time.time() + gateway.state.ELEVATION_TTL + 1
+    monkeypatch.setattr(time, 'time', lambda: later)
     assert _invite(client).json() == {'error' : 'elevation_required'}
 
 def test_a_guest_never_manages_the_accounts(tmp_path):
@@ -488,8 +489,8 @@ def test_an_expired_invitation_is_refused(tmp_path, monkeypatch):
     _elevate(client)
     code = _invite(client).json()['code']
 
-    later = gateway.time.time() + gateway.INVITE_TTL + 1
-    monkeypatch.setattr(gateway.time, 'time', lambda: later)
+    later = time.time() + INVITE_TTL + 1
+    monkeypatch.setattr(time, 'time', lambda: later)
     response = _guest(client).post('/invite', json = {'code' : code, 'password' : 'a long password'})
     assert response.status_code == 410 and response.json() == {'error' : 'expired_invite'}
 
@@ -521,7 +522,7 @@ def test_an_invalid_account_is_refused(tmp_path, user_id, name, person):
     assert response.status_code == 400 and response.json()['error'] == 'invalid_account', response.json()
 
 def test_the_pending_invitations_are_bounded(tmp_path, monkeypatch):
-    monkeypatch.setattr(gateway, 'MAX_INVITES', 1)
+    monkeypatch.setattr(gateway.accounts, 'MAX_INVITES', 1)
     client, path = _accounts_client(tmp_path)
     _elevate(client)
     assert _invite(client).status_code == 200

@@ -33,12 +33,16 @@ def test_the_token_header_of_the_proxy():
     assert auth.TOKEN_HEADER.lower() == protocol.TOKEN_HEADER.lower()
 
 def test_the_front_end_speaks_the_protocol_of_the_bot():
-    version = re.search(r'export var PROTOCOL_VERSION = (\d+);', _js('protocol.js'))
+    version = re.search(r'export const PROTOCOL_VERSION = (\d+);', _js('net/protocol.js'))
     assert version is not None and int(version.group(1)) == protocol.PROTOCOL_VERSION
+
+def test_the_front_end_knows_the_close_of_an_inactive_session():
+    reason = re.search(r'const INACTIVITY = "(\w+)";', _js('state/thread.js'))
+    assert reason is not None and reason.group(1) == events.INACTIVITY
 
 def test_every_error_code_has_a_text():
     codes = {
-        events.INTERNAL_ERROR, events.QUOTA, events.EMPTY_INPUT, events.UNAUTHORIZED, events.LOADING_FAILED,
+        events.INTERNAL_ERROR, events.QUOTA, events.EMPTY_INPUT, events.UNAUTHORIZED, events.LOADING_FAILED, events.DOWNLOAD_FAILED,
         events.UNKNOWN_PROFILE, events.INVALID_EXCHANGE, events.DUPLICATE_EXCHANGE, events.UNSUPPORTED_MODALITY,
         events.UNKNOWN_ATTACHMENT, events.UNAVAILABLE, events.TOO_LONG, events.LOCKED, events.ASLEEP,
         events.UNKNOWN_CONVERSATION, events.UNKNOWN_LINE, events.NOT_RETRACTABLE, events.NOT_SHAREABLE,
@@ -49,6 +53,14 @@ def test_every_error_code_has_a_text():
     }
     texts = set(Locale().get('errors'))
     assert codes <= texts, sorted(codes - texts)
+
+def test_the_stages_of_a_loading():
+    from bots.core import resources
+    from runtimes.runtime import DOWNLOAD
+
+    assert resources.DOWNLOAD == DOWNLOAD
+    for name in ('state/progress.js', 'app/header.js', 'views/thread/loading.js'):
+        assert set(re.findall(r'stage [!=]== "(\w+)"', _js(name))) == {DOWNLOAD}, name
 
 def test_the_accounts_are_signed_and_digested_alike():
     from bots.platforms.web import accounts as bot_accounts
@@ -77,10 +89,10 @@ def test_every_refusal_of_an_account_has_a_text():
 
 def test_the_front_end_checks_the_accounts_like_the_gateway():
     from web import auth
-    view = _js(os.path.join('views', 'accounts.js'))
-    assert 'var ID_RE = /{}/;'.format(users.GUEST_ID_RE.pattern) in view
+    view = _js('views/panels/accounts.js')
+    assert 'const ID_RE = /{}/;'.format(users.GUEST_ID_RE.pattern) in view
     with open(os.path.join(STATIC_DIR, 'invite.js'), 'r', encoding = 'utf-8') as file:
-        assert 'var MIN_LENGTH = {};'.format(auth.MIN_PASSWORD_LENGTH) in file.read()
+        assert 'const MIN_LENGTH = {};'.format(auth.MIN_PASSWORD_LENGTH) in file.read()
 
 def test_the_gateway_pushes_its_accounts_to_the_bot(tmp_path):
     """ The client of the gateway (`web.sync`) and the reception of the bot (`bots.platforms.web.accounts`) """
@@ -130,7 +142,7 @@ def test_the_gateway_pushes_its_accounts_to_the_bot(tmp_path):
 def test_the_front_end_draws_every_block_and_every_icon_of_a_view():
     from models.nlu.tools import views
 
-    blocks, icons = _js(os.path.join('views', 'blocks.js')), _js('icons.js')
+    blocks, icons = _js('views/blocks.js'), _js('core/icons.js')
     assert set(re.findall(r'^    case "(\w+)": return', blocks, re.M)) == set(views.BLOCK_TYPES)
     assert set(re.findall(r'^  (\w+): part\(', icons, re.M)) == set(views.ICONS)
-    assert set(re.findall(r'"(\w+)"', re.search(r'var TONES = \[(.*?)\]', blocks).group(1))) == {tone for tone in views.TONES if tone}
+    assert set(re.findall(r'"(\w+)"', re.search(r'const TONES = \[(.*?)\]', blocks).group(1))) == {tone for tone in views.TONES if tone}

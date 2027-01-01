@@ -27,7 +27,7 @@ from models.nlu.tools.inner import succeeded
 from capabilities.tools.create_skill import CreateSkill
 from capabilities.tools.create_skill.tool import _TEXTS
 
-from tests.models.nlu.tools.skills._helpers import ECHO_TEST, write_skill
+from tests.models.nlu.tools.skills._helpers import ECHO_TEST, runs_skills, write_skill
 
 
 FAILING_TEST = '''
@@ -195,6 +195,7 @@ def test_the_edits_of_a_workshop(tmp_path):
         assert error.value.code == 'edits_invalid'
     assert (folder / 'SKILL.md').read_text(encoding = 'utf-8') == edited
 
+@runs_skills
 def test_a_delivery(tmp_path):
     tool  = _tool(tmp_path)
     write_skill(tmp_path / 'skills', 'other')
@@ -220,6 +221,7 @@ def _refusal(tool, inner, key, ** kwargs):
         tool.deliver(_ctx(inner, 'en'))
     return error.value.reason
 
+@runs_skills
 def test_the_refusals_of_a_delivery(tmp_path):
     tool = _tool(tmp_path)
     assert _refusal(tool, _inner(), 'unnamed') == _TEXTS['unnamed'].get('en')
@@ -332,6 +334,7 @@ def test_the_outcome_and_the_output(tmp_path):
     )
 
 
+@runs_skills
 def test_a_workshop_on_a_repository_of_skills(tmp_path):
     """ A repository : the workshops in its `beta/`, a delivery into its `skills/` (made if needed), the library of the
         agent (its descriptions cached in the agent), the repository and the python given to the agents """

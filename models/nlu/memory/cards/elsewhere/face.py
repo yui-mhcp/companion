@@ -112,7 +112,7 @@ class CardMemoryElsewhere(CardMemoryBase):
         card, text = render.read_source(
             state, source, card_name.strip(), render.get_texts(self.text_lang), reader_render.get_texts(self.text_lang),
             budget = self.views['read_tokens'], count = counter, recent = self.views['recent'], lang = self.text_lang,
-            tz = self.tz
+            tz = self.tz, compact = self.compact['pointers']
         )
         self._elsewhere_reads.append({
             'name' : str(name).strip(), 'conv' : source['conv'], 'card' : card.name if card is not None else None

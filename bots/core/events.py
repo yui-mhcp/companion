@@ -64,6 +64,8 @@ QUOTA   = 'quota'
 EMPTY_INPUT = 'empty_input'
 UNAUTHORIZED    = 'unauthorized'
 LOADING_FAILED  = 'loading_failed'
+# the download of a model was cut : loading it again resumes it
+DOWNLOAD_FAILED = 'download_failed'
 UNKNOWN_PROFILE = 'unknown_profile'
 INVALID_EXCHANGE    = 'invalid_exchange'
 DUPLICATE_EXCHANGE  = 'duplicate_exchange'
@@ -358,12 +360,17 @@ class State(Event):
     """
         The state of the server : the status of each model (`off` / `loading` / `ready` /
         `error`), and the capabilities they provide (the profiles that are fully loaded)
+
+        `progress` : `{model : {stage, done, total, step, steps}}`, of the loading models which tell it (`stage` :
+        `download`, in bytes, or `load`, the share of a `total` of 1 ; the step `step` among `steps` : a model may load
+        another one before it)
     """
     type    : ClassVar[str] = 'state'
     audience    : ClassVar[str] = ALL
 
     models  : dict  = field(default_factory = dict)
     capabilities    : list  = field(default_factory = list)
+    progress    : dict  = None
 
 @dataclass
 class Trace(Event):

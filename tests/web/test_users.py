@@ -14,10 +14,13 @@ writer (atomic, locked, checked, private). """
 
 import os
 import json
+import types
+import errno
 import threading
 
 import pytest
 
+from web import users as users_module
 from web.users import (
     UsersFile, UsersStore, account_problem, check_users, clean_name, public_accounts, registry_digest, token_digest
 )
@@ -77,7 +80,8 @@ def test_a_change_is_written_atomically_and_privately(tmp_path):
     store.update(lambda users, retired: users['anna'].update(name = 'Marnie'))
     assert json.loads(open(path).read())['anna']['name'] == 'Marnie'
     assert json.loads(open(path + '.bak').read())['anna']['name'] == 'Anna'
-    for file in (path, path + '.bak'): assert os.stat(file).st_mode & 0o077 == 0
+    if os.name == 'posix':
+        for file in (path, path + '.bak'): assert os.stat(file).st_mode & 0o077 == 0
     assert not [name for name in os.listdir(tmp_path) if name.endswith('.tmp')]
 
 def test_an_invalid_change_writes_nothing(tmp_path):
@@ -101,12 +105,52 @@ def test_the_writers_never_lose_a_change(tmp_path):
     for thread in threads: thread.join()
     assert {'user{}'.format(i) for i in range(8)} <= set(store.read()[0])
 
+@pytest.mark.skipif(os.name != 'posix', reason = 'a fake of the module of Windows')
+def test_the_writers_never_lose_a_change_on_windows(tmp_path, monkeypatch):
+    """ The lock of a byte, without waiting, and a replacement refused while the file is read """
+    guard, owners, refused = threading.Lock(), {}, []
+
+    def locking(fd, mode, size):
+        key = os.fstat(fd).st_ino
+        with guard:
+            if mode == 'unlock':
+                assert owners.pop(key) == fd
+            elif key in owners:
+                raise OSError(errno.EACCES, 'locked')
+            else:
+                owners[key] = fd
+
+    replace = os.replace
+    def busy(source, path):
+        if len(refused) < 3:
+            refused.append(path)
+            raise PermissionError(errno.EACCES, 'in use')
+        return replace(source, path)
+
+    monkeypatch.setattr(users_module, 'fcntl', None)
+    monkeypatch.setattr(users_module, 'msvcrt', types.SimpleNamespace(
+        locking = locking, LK_NBLCK = 'lock', LK_UNLCK = 'unlock'
+    ), raising = False)
+    monkeypatch.setattr(users_module.os, 'replace', busy)
+
+    test_the_writers_never_lose_a_change(tmp_path)
+    assert len(refused) == 3 and not owners
+
+    # a file never released is an error, and nothing is left aside
+    refused.clear()
+    monkeypatch.setattr(users_module, 'REPLACE_TIMEOUT', 0.)
+    with pytest.raises(PermissionError): UsersStore(str(tmp_path / 'users.json')).update(lambda users, retired: users.pop('pazu'))
+    assert not owners and not [name for name in os.listdir(tmp_path) if name.endswith('.tmp')]
+
 def test_the_store_writes_the_real_file_of_a_link(tmp_path):
     real = tmp_path / 'accounts'
     real.mkdir()
     path = _path(real)
     link = tmp_path / 'users.json'
-    link.symlink_to(path)
+    try:
+        link.symlink_to(path)
+    except OSError:
+        pytest.skip('needs the right to create a link')
 
     UsersStore(str(link)).update(lambda users, retired: users['anna'].update(name = 'Marnie'))
     assert os.path.islink(link) and json.loads(open(link).read())['anna']['name'] == 'Marnie'

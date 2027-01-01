@@ -14,12 +14,24 @@ import time
 import shutil
 import tempfile
 import logging
+import threading
+import collections
 
 from abc import ABC, abstractmethod
 
 from ..conversations.refusal import INNER_CLOSED, TurnRefused
 
 logger = logging.getLogger(__name__)
+
+# what is kept of the record of a request (`perf_recorder` of the runtime : durations in seconds, `None` when unknown)
+REQUEST_KEYS    = (
+    'n_prompt', 'n_cached', 'n_output', 'finish_reason', 'host_prepare_s', 'submit_to_arrival_s', 'queue_s', 'prefill_s',
+    'decode_s', 'decode_until_done_s', 'total_s'
+)
+# the metadata of an answer kept in the surface of its turn (`Turn.answer_metadata`, absent when they tell nothing)
+METADATA_KEYS   = (
+    'prompt_hash', 'n_prompt_tokens', 'n_output_tokens', 'n_reasoning_tokens', 'n_passes', 'finish_reason', 'truncated'
+)
 
 class Target(ABC):
     """
@@ -36,6 +48,9 @@ class Target(ABC):
         `close_scenario` ; a **session** is a contiguous stretch of turns at one virtual time
         (the memory layer's hard cut).
     """
+
+    # `False` : the last session of a scenario may be dropped rather than closed (see `runner.play_scenario`)
+    final_close = True
 
     @property
     def meta(self):
@@ -121,6 +136,13 @@ class Target(ABC):
             the final fold), or `None` when there is nothing to observe
         """
 
+    def drop_session(self):
+        """
+            Ends the last session of a scenario when nothing reads what its close would write (`final_close = False`,
+            see `runner.play_scenario`). By default a regular close
+        """
+        return self.close_session()
+
     def close_scenario(self):
         """ Closes the current scenario (its history is dropped) """
 
@@ -202,8 +224,9 @@ class LLMTarget(Target):
     # generation budget of the `warmup` call : enough to exercise the decoding loop
     warmup_max_new_tokens   = 16
 
-    def __init__(self, model, *, memory = None, skills = None, tools = None, keep = None, ** gen_params):
+    def __init__(self, model, *, memory = None, skills = None, tools = None, keep = None, final_close = True, ** gen_params):
         self._model = model
+        self.final_close    = final_close
         # the folder keeping the agent directory of each scenario played on one (`{keep}/{scenario id}`, `None` : a
         # temporary one, removed with the scenario) : what its memories wrote, read after the run
         self.keep   = keep
@@ -236,6 +259,9 @@ class LLMTarget(Target):
         self._roles     = None
         self._tools     = None          # the tools of the current scenario (specs)
         self._inner_id  = None          # the inner conversation of the conversation : the last one opened
+        self._requests  = collections.deque()   # the records of the requests of the runtime, not taken yet
+        self._recorded  = None          # the runtime recording in it
+        self._thread    = None          # the thread of the step in progress : the one of the passes of the turn
 
     @property
     def model(self):
@@ -253,7 +279,8 @@ class LLMTarget(Target):
             'history'   : 'scenario',
             'gen_params'    : self.gen_params,
             'components'    : {'memory' : self.memory_config, ** ({'skills' : self.skills_config} if self.skills_config else {})},
-            ** ({'tools' : sorted(self.tools)} if self.tools else {})
+            ** ({'tools' : sorted(self.tools)} if self.tools else {}),
+            ** ({} if self.final_close else {'final_close' : False})
         }
 
     def warmup(self):
@@ -340,6 +367,7 @@ class LLMTarget(Target):
         self._last_now = now
         # the images of the message : items of its content, as the bots give them (`infer(image = …)`)
         media = {'image' : list(images)} if images else {}
+        t0 = self._start_requests()
 
         if not in_inner and self._suspended_on() is not None:
             # a turn of a conversation suspended on its inner conversation is refused (`ConversationSuspended`)
@@ -363,14 +391,16 @@ class LLMTarget(Target):
                 return_output = True, memory = self._memory or None, ** self._turn_params(user, user_id), ** media
             )
             self._new_session, self._session_metadata = False, None
-        return self._turn_output(output, inner_id = self._suspended_on() if in_inner else None)
+        return self._turn_output(output, inner_id = self._suspended_on() if in_inner else None, turn_time = time.time() - t0)
 
-    def _turn_output(self, output, *, inner_id = None):
+    def _turn_output(self, output, *, inner_id = None, turn_time = None):
         """ `{predicted, surface, inner_id}` of the output of a turn : its memories awaited, the inner conversation it
-            opened or was played in (`inner_id`) """
+            opened or was played in (`inner_id`) ; `turn_time` : the whole turn as its caller waits for it (the context, the
+            tools and every pass), `requests` : what the runtime did meanwhile (`_take_requests`) """
         opened = output.get('inner', None)
         if isinstance(opened, dict) and opened.get('inner_id', None): self._inner_id = opened['inner_id']
         surface  = self._extract_surface(output)
+        if turn_time is not None: surface['turn_time'] = turn_time
         for key in ('inner', 'inner_events', 'resumed'):
             if output.get(key, None): surface[key] = output[key]
         memories = output.get('memories', None)
@@ -381,6 +411,7 @@ class LLMTarget(Target):
             memories.flush()
             surface['gate_wait'] = time.time() - t0
             surface['memory'] = memories.surface()
+        surface.update(self._take_requests())
 
         return {
             'predicted' : output.get('predicted', None),
@@ -447,12 +478,13 @@ class LLMTarget(Target):
     def resume(self, now):
         if self._suspended_on() is None: return self._skipped('not_suspended')
         self._last_now = now
+        t0 = self._start_requests()
         params = {k : v for k, v in self._turn_params().items() if k not in ('user', 'user_id')}
         output = self.model.infer(
             None, resume = True, now = now, conv = self._conv, return_output = True, memory = self._memory or None,
             ** params
         )
-        return {** self._turn_output(output), 'inner_id' : None}
+        return {** self._turn_output(output, turn_time = time.time() - t0), 'inner_id' : None}
 
     def ingest(self, text, answer, now, *, user = None, user_id = None):
         """
@@ -466,7 +498,7 @@ class LLMTarget(Target):
         if self._conv is None: self.open_session(now)
         self._last_now = now
 
-        t0 = time.time()
+        t0 = self._start_requests()
         output = self.model.infer(
             text, scripted_answer = answer, now = now, conv = self._conv,
             new_session = self._new_session, session_metadata = self._session_metadata,
@@ -480,6 +512,7 @@ class LLMTarget(Target):
             memories.flush()
             surface['memory'] = memories.surface()
         surface['ingest_latency'] = time.time() - t0
+        surface.update(self._take_requests())
 
         return {
             'predicted' : output.get('predicted', answer),
@@ -497,7 +530,7 @@ class LLMTarget(Target):
         self._last_now = now
         params = self._turn_params(user, user_id)
 
-        t0 = time.time()
+        t0 = self._start_requests()
         if in_inner:
             inner_id = self._suspended_on()
             if inner_id is None: return self._skipped()
@@ -514,6 +547,7 @@ class LLMTarget(Target):
             memory  = self._inner_memories(inner_id)
             if memory: surface['memory'] = memory
             surface['ingest_latency'] = time.time() - t0
+            surface.update(self._take_requests())
             return {'predicted' : None, 'surface' : surface, 'inner_id' : inner_id}
 
         result = {'heard' : False, 'reason' : 'no_session'}
@@ -531,6 +565,7 @@ class LLMTarget(Target):
             memories.flush()
             surface['memory'] = memories.surface()
         surface['ingest_latency'] = time.time() - t0
+        surface.update(self._take_requests())
         return {'predicted' : None, 'surface' : surface}
 
     def close_session(self):
@@ -545,17 +580,32 @@ class LLMTarget(Target):
             logger.warning('[eval] The session ends while its conversation is suspended on {}'.format(self._suspended_on()))
             output = {'surface' : {'suspended' : self._suspended_on()}}
         elif self._conv is not None and self._last_now is not None:
-            t0 = time.time()
+            t0 = self._start_requests()
             closed = self.model.close_session(self._last_now, conv = self._conv, return_output = True) or {}
             surface = {'close_latency' : time.time() - t0}
             memories = closed.get('memories', None) if isinstance(closed, dict) else None
             if memories: surface['memory'] = memories.surface()
+            surface.update(self._take_requests())
             output = {'surface' : surface}
 
         self._lang = None
         self._new_session = False
         self._session_metadata = None
         return output
+
+    def drop_session(self):
+        """
+            The session is left open, its memories released with the scenario (`close_scenario`) : the jobs of its last
+            turn are already applied, those of a close (final fold, writing of the cards, gate) never launched. A
+            regular close when the agent directory is kept (`keep` : its cards are read after the run), or when the
+            conversation is suspended
+        """
+        if self.keep or self._suspended_on() is not None: return self.close_session()
+
+        self._lang = None
+        self._new_session = False
+        self._session_metadata = None
+        return {'surface' : {'dropped' : True}}
 
     def close_scenario(self):
         # releases the memory of a session left open (e.g. an interrupted scenario)
@@ -594,6 +644,9 @@ class LLMTarget(Target):
 
     def close(self):
         self.close_scenario()
+        if self._recorded is not None:
+            self._recorded.perf_recorder = None
+            self._recorded = None
 
     def _scenario_memory(self, state):
         """ The memory configuration of a scenario : `memory_config`, its `cards` memory (if any)
@@ -671,11 +724,37 @@ class LLMTarget(Target):
             params = {** params, 'timezone' : self._timezone}
         return params
 
+    def _start_requests(self):
+        """ Records the requests of the runtime from now on, when it can (`perf_recorder`), those of an earlier step
+            forgotten. Returns the time """
+        runtime = getattr(self.model, 'model', None)
+        if self._recorded is None and getattr(runtime, 'perf_recorder', False) is None:
+            runtime.perf_recorder = self._requests.append
+            self._recorded = runtime
+        self._requests.clear()
+        self._thread = threading.current_thread().name
+        return time.time()
+
+    def _take_requests(self):
+        """
+            `{requests : [...]}`, what the runtime did since `_start_requests`, in the order of their ends (`{}` : nothing, or
+            a runtime recording nothing) : the `REQUEST_KEYS` of each request, `background` for those of the memories (run by
+            another thread than the turn) — the others are the passes of the turn
+        """
+        requests = []
+        while self._requests:
+            record  = self._requests.popleft()
+            request = {key : record[key] for key in REQUEST_KEYS if record.get(key, None) is not None}
+            request = {key : round(value, 5) if isinstance(value, float) else value for key, value in request.items()}
+            if record.get('thread', None) != self._thread: request['background'] = True
+            requests.append(request)
+        return {'requests' : requests} if requests else {}
+
     def _extract_surface(self, output):
         """
-            Collects the mechanistic `Turn` surface of the turn : `latency` / input tokens
-            from the `infer` output, the fields only persisted in the assistant message
-            metadata (`prompt_hash`, `n_output_tokens`, `context` — see `Turn.answer_metadata`), and the native calls
+            Collects the mechanistic `Turn` surface of the turn : `latency` / input tokens / `n_input_chars` (the length
+            of the prompt, comparable between two tokenizers) from the `infer` output, the fields only persisted in the
+            assistant message metadata (`METADATA_KEYS`, `context` — see `Turn.answer_metadata`), and the native calls
             of its tool rounds (`tool_rounds` : their name, arguments and error)
         """
         surface = {}
@@ -683,17 +762,14 @@ class LLMTarget(Target):
             surface['latency'] = output['latency']
         if output.get('input_tokens', None) is not None:
             surface['n_input_tokens'] = int(len(output['input_tokens']))
+        if isinstance(output.get('prompt', None), str): surface['n_input_chars'] = len(output['prompt'])
 
         messages = getattr(output.get('session', None), 'messages', None) or []
         if messages and messages[-1].role == 'assistant':
             metadata = messages[-1].metadata
-            for key, name in (
-                ('prompt_hash', 'prompt_hash'),
-                ('n_output_tokens', 'n_output_tokens'),
-                ('context', 'context_digest')
-            ):
-                if metadata.get(key, None) is not None:
-                    surface[name] = metadata[key]
+            for key in METADATA_KEYS:
+                if metadata.get(key, None) is not None: surface[key] = metadata[key]
+            if metadata.get('context', None) is not None: surface['context_digest'] = metadata['context']
 
         # the calls of the turn (their name, arguments and error : their outputs are in the prompt of the next passes)
         if output.get('tool_rounds', None):
@@ -725,6 +801,9 @@ def build_target(experiment, *, model = None):
         (e.g. a TRT-LLM engine loaded with runtime-specific kwargs `get_pretrained` cannot
         guess) : everything else (`gen_params`, `components`) still comes from the config, and
         the instance `name` is what the target `meta` records
+
+        `final_close : false` = the last session of a scenario is not closed when nothing reads what its close writes
+        (faster, see `runner.play_scenario`) ; recorded in the `meta` : a run never mixes both
     """
     target_type = experiment.get('target', 'llm')
     if target_type == 'llm':
@@ -762,6 +841,7 @@ def build_target(experiment, *, model = None):
             memory  = components.get('memory', None) or None,
             skills  = components.get('skills', None) or None,
             ** ({'tools' : tools} if tools else {}),
+            ** ({} if experiment.get('final_close', True) else {'final_close' : False}),
             ** (role.get('gen_params', None) or {})
         )
 

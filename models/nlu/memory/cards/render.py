@@ -22,40 +22,51 @@ import difflib
 from ..utils import dates
 from .agenda import format_entry_date
 
-def index_lines(cards, *, group = None):
+def index_lines(cards, *, group = None, plain = None):
     """ The lines of an index : one per card (`- name — description`), grouped by kind (`[kind]`,
         then by name), a blank line between two groups. `group` : `card -> (rank, label)`, the group of a
-        card (its header `[label]`, the groups in `rank` order) instead of its kind """
-    group = group or _kind_group
-    lines, current = [], None
-    for card in sorted(cards, key = lambda c: (group(c), c.name)):
-        if group(card) != current:
-            if lines: lines.append('')
-            current = group(card)
-            lines.append(_group_line(current))
-        lines.append(entry_line(card))
+        card (its header `[label]`, the groups in `rank` order) instead of its kind. `plain` : `card -> bool`, the cards
+        named together on the first line of their group (`names_line`, `None` : none, see `compact.py`) """
+    group  = group or _kind_group
+    groups = {}
+    for card in sorted(cards, key = lambda c: (group(c), c.name)): groups.setdefault(group(card), []).append(card)
+
+    lines = []
+    for label, members in groups.items():
+        if lines: lines.append('')
+        lines.append(_group_line(label))
+        lines.extend(entry_lines(members, plain = plain))
     return lines
 
-def index_within(cards, max_tokens, count, *, key, group = None, keep = None):
+def entry_lines(cards, *, plain = None):
+    """ The entries of `cards`, in their order : the `plain` ones named together first (`card -> bool`, `None` : none) """
+    named = [card for card in cards if plain is not None and plain(card)]
+    lines = [names_line(named)] if named else []
+    return lines + [entry_line(card) for card in cards if card not in named]
+
+def index_within(cards, max_tokens, count, *, key, group = None, keep = None, plain = None):
     """
         `(kept, n_omitted)` : the entries of an index (`index_lines`) within `max_tokens` tokens (`count` :
         `text -> int`) — first the entries `keep` (`card -> bool`) always kept, whatever their cost, then the others
         taken **whole** in the order of `key` (the first ones first) until one does not fit — the header of a new
         group (and the blank line before it) counted with its first entry ; `max_tokens = None` : all of them.
-        `group` : as in `index_lines`
+        `group` / `plain` : as in `index_lines` (a card named after others costs its name only)
     """
     cards = sorted(cards, key = key)
     if max_tokens is None: return cards, 0
 
     group = group or _kind_group
-    kept, groups, used = [], set(), 0
+    kept, groups, named, used = [], set(), set(), 0
     def cost(card):
         label = group(card)
-        return count(entry_line(card)) + (count(_group_line(label)) + 1 if label not in groups else 0)
+        header = count(_group_line(label)) + 1 if label not in groups else 0
+        if plain is None or not plain(card): return count(entry_line(card)) + header
+        return count(', ' + card.name if label in named else names_line([card])) + header
     def add(card, cost):
         nonlocal used
         kept.append(card)
         groups.add(group(card))
+        if plain is not None and plain(card): named.add(group(card))
         used += cost
 
     forced = [card for card in cards if keep is not None and keep(card)]
@@ -70,6 +81,10 @@ def index_within(cards, max_tokens, count, *, key, group = None, keep = None):
 def entry_line(card):
     """ The entry of `card` in an index : `- name — description` """
     return '- {} — {}'.format(card.name, card.description)
+
+def names_line(cards):
+    """ The entry of `cards` named together in an index : `- name, name` """
+    return '- {}'.format(', '.join(card.name for card in cards))
 
 def render_index(cards, prompts, *, exclude = ()):
     """ The index of `cards` (`index_lines`) ; the `exclude` ones (the pinned cards, always shown in

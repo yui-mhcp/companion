@@ -2,21 +2,41 @@
 
 ![Python](https://img.shields.io/badge/python-3.12-blue.svg)
 ![License](https://img.shields.io/badge/licence-AGPL--3.0-green.svg)
-![Version](https://img.shields.io/badge/version-0.1.0-orange.svg)
+![Version](https://img.shields.io/badge/version-0.2.0-orange.svg)
+[![Tests](https://github.com/yui-mhcp/companion/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/yui-mhcp/companion/actions/workflows/tests.yml)
 
-**Your own AI companion, that remembers what you tell it, on your own machine !** No sign-up, no cloud and no telemetry : you choose its personality in a small text file, and you talk to it from your browser :yum:
+**Your own AI companion, with a 3D avatar and a long-term memory, on your own machine !** No sign-up, no cloud and no telemetry : you choose its personality in a small text file, and you talk to it from your browser :yum:
 
 <p align="center">
-  <img src="docs/rin.png" alt="Rin remembers, in a new conversation, the cat that climbed the Christmas tree" width="480">
+  <img src="docs/rin.webp" alt="Rin is told a New Year's resolution, to learn the violin, and writes it in her notes. 40 days later, she is asked to guess what a first song was played on, and she remembers the violin" width="800">
 </p>
 
-Meet `Rin`, the example companion : in a brand new conversation, she still remembers who attacked the Christmas tree ! :smile:
+Meet `Rin`, the example companion : tell her your New Year's resolution, talk about everything else for 40 days, and she still remembers it... with her own jokes about it ! :smile:
+
+<sub>Real answers and a real note of `Rin` (a 9B model, with `examples/cards.yaml`), from one of several takes. The 40 days are simulated, the pace is edited, and the note is displayed on top of the page for the video.</sub>
 
 ## Quickstart
 
-**What you need** : a GPU with about 9 GB of free VRAM, 15 GB of free disk space, `python 3.12` and [llama.cpp](https://github.com/ggml-org/llama.cpp). Neither the CUDA toolkit, `torch` nor `tensorflow` are required !
+**What you need** : a GPU with about 9 GB of free VRAM, 15 GB of free disk space, `python 3.12`, `git` and [llama.cpp](https://github.com/ggml-org/llama.cpp). Neither the CUDA toolkit, `torch` nor `tensorflow` are required !
 
-The [quickstart guide](QUICKSTART.md) describes each step, here is the summary :
+**Windows** (`PowerShell`)
+
+```powershell
+winget install --source winget llama.cpp
+# only if you do not have them yet
+winget install --source winget Python.Python.3.12
+winget install --source winget Git.Git
+
+# then, in a new terminal
+git clone https://github.com/yui-mhcp/companion.git
+cd companion
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[web,image]"
+
+.venv\Scripts\python companion.py examples\memory.yaml --user "<your name>"
+```
+
+**Linux** (in a `python 3.12` environment)
 
 ```bash
 git clone https://github.com/yui-mhcp/companion.git
@@ -24,12 +44,27 @@ cd companion
 pip install -e ".[web,image]"
 
 export LLAMA_SERVER=<path to llama-server>
-python companion.py examples/memory.yaml --user <your name>
+python companion.py examples/memory.yaml --user "<your name>"
 ```
 
-Then open http://localhost:8080 and say hello ! The models (about 7 GB) are downloaded at the first message, so the first answer takes a while ;)
+Then open http://localhost:8080 and say hello ! The models (about 7 GB) are downloaded at the first message, so the first answer takes a while (about 12 minutes on my laptop, the page shows the progress), and the next ones a few seconds ;)
 
-It has only been tested on Linux with an NVIDIA GPU for now. If you try it on another platform, [tell me how it went](https://github.com/yui-mhcp/companion/issues/new/choose), even if everything worked : it helps a lot ! :smile:
+To see her take notes, as in the video, start her with `examples/cards.yaml` instead of `examples/memory.yaml` (**[EXPERIMENTAL]**, see [the example companion](#the-example-companion)).
+
+The [quickstart guide](QUICKSTART.md) describes each step, and what to do when something goes wrong. It has been tested on Linux and on Windows 10, with NVIDIA GPUs. If you try it on another platform, [tell me how it went](https://github.com/yui-mhcp/companion/issues/new/choose), even if everything worked : it helps a lot ! :smile:
+
+## Does she really remember ?
+
+A video only shows a good take, so here are some numbers ! `Rin` answered 50 questions of [LongMemEval](https://github.com/xiaowu0162/LongMemEval), a public benchmark about what was said in past conversations :
+
+| Configuration     | Correct answers   |
+| :---------------- | :---------------: |
+| `minimal.yaml` (no memory)    | 0 / 50    |
+| `memory.yaml` (RAG)    | 29 / 50   |
+| `cards.yaml` (**[EXPERIMENTAL]**)     | **36 / 50**   |
+| The same engine with a 27B model, and its own settings    | 44 / 50   |
+
+**How to read them** : they compare the configurations with each other, not with the results published elsewhere. The histories are the `oracle` ones (only the past conversations useful to the question), from the shorter half of the benchmark. Each configuration has been played once, and the answers are graded by an LLM (`Claude Opus 5.6`) using the official procedure.
 
 ## Available features
 
@@ -38,15 +73,18 @@ It has only been tested on Linux with an NVIDIA GPU for now. If you try it on an
 | Persona       | `examples/persona.yaml`   | Who your companion is : a short text, in English and / or in French |
 | Conversations | `models/nlu/conversations`    | Saved on your disk, and split into sessions |
 | Memory        | `models/nlu/memory`   | Session summaries, episodic memory (past exchanges found again, even weeks later), and memory cards (**[EXPERIMENTAL]**) |
+| 3D avatar     | `examples/avatar`, `web`  | Your companion in 3D, next to the conversation or face to face : she looks at you, and reacts to what is said. Any VRM 1.0 model can be used |
 | Pictures      | `web`, `models/nlu`   | Send a picture, and talk about it |
 | Web interface | `web`     | An installable web application (PWA), in English and in French |
 | Tools and skills  | `models/nlu/tools`, `capabilities`    | **[EXPERIMENTAL]** Native / python tool calling, and skills : small python functions, run in their own isolated process |
 | Runtimes      | `runtimes`    | `llama.cpp`, `TensorRT-LLM`, `TensorRT`, `ONNX`, `transformers` and `keras` |
 
-**Known limitations** of this first version :
-- `companion.py` is **text only** : the voice is not available yet, as it still requires `TensorRT` and a TTS model
+**Known limitations** :
+- `companion.py` is **text/image only** : the voice is not available yet, as it still requires `TensorRT` and a TTS model
 - `companion.py` serves a single user, on a single machine
 - The web interface accepts documents (`pdf`, `docx`, ...), but the example configurations do not read them yet
+- The skills in python are not supported on Windows yet (the examples do not use them)
+- On Windows, the accounts file of the gateway is only as private as its folder : keep it in your user folder
 - The examples use a small model (9B) : it is fast, but it makes mistakes ! It may invent a detail, or claim that it cannot see a picture. A bigger model gives better results if your GPU allows it
 
 ## The example companion
@@ -61,18 +99,36 @@ Three configurations of `Rin` are provided in `examples/`, from the simplest to 
 
 ### Create your own companion
 
-1. Copy `examples/persona.yaml` and `examples/memory.yaml` in a new folder
+1. Copy `examples/persona.yaml` and `examples/memory.yaml` in a new folder (with `examples/avatar/` to keep the avatar, else remove the `bot` section of the config)
 2. In `persona.yaml`, describe who your companion is. Keep it short, and describe how it *behaves* rather than what it should say
 3. In `memory.yaml`, change its name (`agent`) and its language (`lang` : `en` or `fr`)
 4. Start it : `python companion.py <your folder>/memory.yaml`
 
 Each companion has its own data, in `data/<its name>/`, meaning that you can create as many of them as you want ! :yum:
 
+### Give it a face
+
+The avatar is a folder, given by the config :
+
+```yaml
+bot:
+  avatar: avatar    # next to the config
+```
+
+To use your own model, e.g. created with [VRoid Studio](https://vroid.com/en/studio) (free) and exported in **VRM 1.0** :
+
+1. Copy `examples/avatar/` next to your config
+2. Replace `outfits/rin.vrm` by your model, and `portraits/rin.webp` by its picture (`webp` or `png`), shown while the model loads
+3. Replace `icon.png` by its face (a square `png` of 512 px), the icon of the page
+4. Update their names in `avatar.json`. You can add several `outfits`, and choose the `decor` : `dawn`, `clearing`, `snow` or `studio`
+
+You can also try a folder without changing the config : `--avatar <folder>`. The facial expressions are made for the models of VRoid : the other ones work too, but with a more neutral face.
+
 **Important Note** : `Rin` is an AI. She can be wrong, even when she sounds sure of herself, and she is neither a therapist nor an emergency service. If you are going through a difficult time, please talk to someone you trust, or call the emergency number of your country.
 
 ### A living example : Alva
 
-[Alva](https://github.com/alvaelfe) is a little AI elf who learns one skill at a time, and she runs on this engine, with a bigger model and a configuration of her own. You can follow her on [Bluesky](https://bsky.app/profile/alvaelfe.be) and [X](https://x.com/alvaelfe) (in French), or [suggest her next skill](https://github.com/alvaelfe/skills) ! :yum:
+[Alva](https://github.com/alvaelfe) is a little AI elf who learns one skill at a time, and she runs on this engine, with a bigger model and a configuration of her own. You can follow her on [Bluesky](https://bsky.app/profile/alvaelfe.be) and [X](https://x.com/alvaelfe), or [suggest her next skill](https://github.com/alvaelfe/skills) ! :yum:
 
 ## Your data
 
@@ -140,6 +196,7 @@ Tests are annotated with markers (declared in `pyproject.toml`) so the suite ada
 ├── custom_train_objects     : custom objects used in training / testing (callbacks, losses, metrics, optimizers, ...)
 ├── docs                     : images of the documentation
 ├── examples                 : the example companion, `Rin`
+│   ├── avatar                   : her 3D model and its animations (with their own licence)
 │   ├── persona.yaml             : her personality, shared by the 3 configurations
 │   ├── minimal.yaml             : level 1, the recent messages
 │   ├── memory.yaml              : level 2, with a memory (the one to start with)
@@ -202,6 +259,7 @@ The `Discord` / `Telegram` platforms, the voice features and the gateway (accoun
 - [x] Support `llama.cpp`, to run on smaller GPUs
 - [x] Add a memory (summaries, episodic recall, memory cards)
 - [x] Support multiple languages in the web interface (`en` / `fr`)
+- [x] Give a 3D avatar to the companion
 - [ ] Add the voice to `companion.py`
 - [ ] Add a ready-to-use entry point for `Discord` and `Telegram`
 - [ ] Read the documents sent to the example companion
@@ -224,18 +282,20 @@ This project is licensed under the GNU Affero General Public License v3.0 (AGPL-
 
 This license allows you to use, modify, and distribute the code, as long as you include the original copyright and license notice in any copy of the software/source. Additionally, if you modify the code and distribute it, or run it on a server as a service, you must make your modified version available under the same license.
 
+The avatar of `Rin` (`examples/avatar/`) is **not** covered by this license : you can use, share and modify it with credit, under the conditions of [its own licence](examples/avatar/LICENSE.md). Its animations are made by [Quaternius](https://quaternius.com) (CC0). It is displayed thanks to [three.js](https://github.com/mrdoob/three.js) and [three-vrm](https://github.com/pixiv/three-vrm) (MIT).
+
 For more information about the AGPL-3.0 license, please visit [the official website](https://www.gnu.org/licenses/agpl-3.0.html)
 
 ## Citation
 
 If you find this project useful in your work, please add this citation to give it more visibility! :yum:
 
-```
-@misc{yui-mhcp,
-    author  = {yui},
-    title   = {A Deep Learning projects centralization},
-    year    = {2021},
+```bibtex
+@misc{yui-companion,
+    author  = {yui-mhcp},
+    title   = {{Companion}: An Open-Source Engine for Local {AI} Companions with Long-Term Memory},
+    year    = {2026},
     publisher   = {GitHub},
-    howpublished    = {\url{https://github.com/yui-mhcp}}
+    howpublished    = {\url{https://github.com/yui-mhcp/companion}}
 }
 ```

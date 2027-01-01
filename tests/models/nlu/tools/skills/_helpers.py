@@ -11,7 +11,13 @@
 
 """ A skill written in a folder of the tests (``write_skill``) : its ``SKILL.md``, its ``skill.py``, its tests. """
 
+import sys
 import textwrap
+
+import pytest
+
+# a test which runs the tests of a skill, or stops a skill at its timeout
+runs_skills = pytest.mark.skipif(sys.platform == 'win32', reason = 'the skills in python are not supported on Windows yet')
 
 ECHO_CODE = '''
 from typing import Annotated, Literal, Optional

@@ -1,0 +1,198 @@
+/* ── Dock ─────────────────────────────────────────────────────────────────── */
+.dock {
+  position: relative;
+  flex: none;
+  padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) max(0.6rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  background: var(--bg);
+}
+
+.jump {
+  position: absolute;
+  top: -3.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem; height: 2.5rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: 0 0.3rem 1rem var(--shadow);
+}
+
+.composer, .voice { width: 100%; max-width: var(--column); margin: 0 auto; }
+.composer { container: composer / inline-size; }
+
+.composer__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 1.6rem;
+  background: var(--surface);
+  transition: border-color 0.15s ease;
+}
+.composer__row:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+
+.composer__input {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0.45rem 0.3rem;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  line-height: 1.5;
+}
+.composer__input::placeholder { color: var(--text-3); }
+
+.send-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem; height: 2.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+.send-btn svg { stroke-width: 2.6; }
+.send-btn:active:not(:disabled) { transform: scale(0.92); }
+.send-btn:disabled { opacity: 0.35; }
+.send-btn__stop { display: none; fill: currentColor; stroke: none; }
+.send-btn.is-stop { background: var(--text); color: var(--bg); }
+.send-btn.is-stop .send-btn__send { display: none; }
+.send-btn.is-stop .send-btn__stop { display: block; }
+
+/* A large text on a phone : the message takes the whole width, the buttons go under it. */
+@container composer (max-width: 15rem) {
+  .composer__row { flex-wrap: wrap; justify-content: flex-end; }
+  .composer__input { order: -1; flex: 1 0 100%; padding: 0.35rem 0.5rem; }
+  .composer__row #attach-btn { margin-right: auto; }      /* the others on the right, the microphone may be hidden */
+  .composer__row :is(.icon-btn, .send-btn) { width: min(2.5rem, 54px); height: min(2.5rem, 54px); }
+}
+
+#mic-btn.is-busy svg { animation: pulse 1.1s ease-in-out infinite; }
+
+.composer__images { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0 0.3rem 0.5rem; }
+.draft-image {
+  position: relative;
+  width: 4.2rem; height: 4.2rem;
+  border-radius: 0.8rem;
+  background: var(--surface-2);
+}
+.draft-image img { width: 100%; height: 100%; border-radius: 0.8rem; object-fit: cover; }
+.draft-image.is-loading { animation: pulse 1.1s ease-in-out infinite; }
+.draft-document { position: relative; display: inline-flex; }
+.draft-document .doc-chip { max-width: 12rem; height: 4.2rem; }
+.draft-image__remove {
+  position: absolute;
+  top: -0.4rem; right: -0.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem; height: 1.5rem;
+  padding: 0;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Voice mode : camera · push-to-talk (hero) · back to the keyboard. */
+.voice { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+.voice__row { display: flex; align-items: center; gap: 0.75rem; width: 100%; }
+
+.camera {
+  width: 100%;
+  max-width: 16rem;
+  aspect-ratio: 4 / 3;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #000;
+}
+.camera__video { width: 100%; height: 100%; object-fit: cover; }
+
+.ctl {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.4rem; height: 3.4rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.ctl svg { width: 1.4rem; height: 1.4rem; }
+.ctl:active:not(:disabled) { transform: scale(0.94); }
+.ctl:disabled { opacity: 0.4; }
+.ctl[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+.ptt {
+  flex: 1;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: clamp(5.5rem, 22vh, 8rem);
+  border: none;
+  border-radius: 1.6rem;
+  background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 75%, black));
+  color: var(--on-accent);
+  box-shadow: 0 0.5rem 1.4rem var(--shadow);
+  /* essential : stop the browser from scrolling / long-press-selecting on hold */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+.ptt__icon { width: 2.2rem; height: 2.2rem; }
+.ptt__label { font-size: 0.95rem; font-weight: 800; letter-spacing: 0.01em; }
+.ptt:disabled { filter: grayscale(0.6) opacity(0.5); box-shadow: none; }
+.ptt.is-recording {
+  transform: scale(1.02);
+  animation: rec 1s ease-in-out infinite;
+}
+@keyframes rec {
+  0%, 100% { box-shadow: 0 0 0 0.3rem color-mix(in srgb, var(--accent) 35%, transparent), 0 0.5rem 1.4rem var(--shadow); }
+  50%      { box-shadow: 0 0 0 0.8rem transparent, 0 0.5rem 1.4rem var(--shadow); }
+}
+.ptt.is-busy .ptt__icon { animation: pulse 1.2s ease-in-out infinite; }
+
+/* The state of the room on screen, above the composer. */
+.roombar {
+  margin: 0 auto 0.5rem;
+  max-width: var(--column);
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.8rem;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
+.roombar.is-busy { animation: activity 1.6s ease-in-out infinite; }
+.roombar:has(.chip) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; }
+.roombar__text { flex: 1 1 auto; min-width: 10rem; }
+/* the workshop the conversation waits for waits for the user */
+.roombar--attention {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--text);
+}

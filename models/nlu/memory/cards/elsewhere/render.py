@@ -21,8 +21,11 @@
 
 import re
 
+from dataclasses import replace
+
 from utils.translation import Translation, get_translation
 from ..reader import render as reader_render
+from ..compact import NONE, compact_pointers
 from ..store.views import card_view, pointer_lines
 from ..store.grouping import pointer_targets
 from ..themes import normalize
@@ -110,10 +113,12 @@ def resolve(state, roots, name):
             return card
     return None
 
-def with_prefixed_pointers(card, state, source):
-    """ A copy of `card` whose pointers name the cards of its tree with the prefix of `source` (a `read` of one of them
+def with_prefixed_pointers(card, state, source, lines = None):
+    """ A copy of `card` (with the `lines` rendered at the indices of its own, default : its own) whose
+        pointers name the cards of its tree with the prefix of `source` (a `read` of one of them
         never reaches a card of the conversation of the agent) """
     pointers = set(pointer_lines(card, state))
+    lines    = list(lines if lines is not None else card.lines)
     if not pointers: return card
     children = sorted(pointer_targets(card.name, state), key = len, reverse = True)
     pattern  = re.compile(r'(?<![\w{sep}-])({names})(?![\w-])'.format(
@@ -121,28 +126,33 @@ def with_prefixed_pointers(card, state, source):
     ))
     lines = [
         pattern.sub(lambda match: prefixed(source, match.group(1)), line) if i in pointers else line
-        for i, line in enumerate(card.lines)
+        for i, line in enumerate(lines)
     ]
     return card.copy(content = '\n'.join(lines))
 
-def read_source(state, source, name, texts, reader_texts, *, budget = None, count = None, recent = None, lang = 'en', tz = None):
+def read_source(state, source, name, texts, reader_texts, *, budget = None, count = None, recent = None, lang = 'en', tz = None,
+                compact = NONE):
     """
         `read('{prefix}:{name}')` : `(card, text)` — `card` the card read (`None` : none of the borrowed cards, the text
         then names them). A card longer than `budget` tokens (`count` : `text -> int`) is read by its view (its head and
-        tail, its pointers kept)
+        tail, its pointers kept). `compact` : the mode of its pointers (`compact.py`)
     """
     card = resolve(state, source['roots'], name)
     if card is None:
         names = ', '.join(prefixed(source, card_name) for card_name in readable_names(state, source['roots']))
         return None, texts['unknown'].format(name = prefixed(source, name), names = names)
 
-    shown  = with_prefixed_pointers(card, state, source)
+    pointers = compact_pointers(card, state, lang, mode = compact)
+    shown  = with_prefixed_pointers(card, state, source, pointers.lines if pointers is not None else None)
+    if pointers is not None: pointers = replace(pointers, lines = tuple(shown.lines))
+    lines  = pointers.rendered if pointers is not None else shown.lines
     title  = prefixed(source, card.name)
     header = texts['header'].format(source = source_text(source, texts))
-    if budget is not None and count is not None and count('\n'.join(shown.lines)) > budget:
+    if budget is not None and count is not None and count('\n'.join(lines)) > budget:
         kwargs  = {'recent' : recent} if recent is not None else {}
-        indices = card_view(shown.lines, budget, count, keep = pointer_lines(card, state), ** kwargs)
-        text    = reader_render.render_view(shown, reader_texts, indices, name = title, lang = lang, tz = tz)
+        folded  = pointers.folded if pointers is not None else ()
+        indices = card_view(shown.lines, budget, count, keep = pointer_lines(card, state), skip = folded, ** kwargs)
+        text    = reader_render.render_view(shown, reader_texts, indices, name = title, lang = lang, tz = tz, pointers = pointers)
     else:
-        text    = reader_render.render_read(shown, reader_texts, name = title, lang = lang, tz = tz)
+        text    = reader_render.render_read(shown, reader_texts, name = title, lang = lang, tz = tz, pointers = pointers)
     return card, '{}\n{}'.format(header, text)

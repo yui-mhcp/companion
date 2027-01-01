@@ -102,6 +102,10 @@ class CardMemoryGate(CardMemoryBase):
         """ Whether the conversation holds the agent while it is active (a publisher under `exclusive`) """
         return self.placement.is_exclusive(self.conv)
 
+    @property
+    def handing_over(self):
+        return self._handing_over or super().handing_over
+
     ##############################
     #     Admission / occupant   #
     ##############################

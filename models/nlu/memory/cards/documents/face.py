@@ -196,6 +196,10 @@ class CardMemoryDocuments(CardMemoryBase):
         if self.plan_status(self.reading.plan(sha)) != CARDS: return False
         return bool(self.reading.next_k(sha, self._key_of(sha)))
 
+    def reorganize_blocked(self, name):
+        """ The cards of the documents are never reorganized : their passages follow the plan of their document """
+        return is_document_card(name) or super().reorganize_blocked(name)
+
     def prefetch_quota(self, name):
         quota = super().prefetch_quota(name)
         if quota is not None or not self.documents or not is_document_card(name): return quota

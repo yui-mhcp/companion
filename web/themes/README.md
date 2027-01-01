@@ -1,7 +1,7 @@
 # `web/themes/` — the sources of the generated themes
 
 A theme of the PWA is a stylesheet of `web/static/themes/<name>.css` (`THEME=<name>` on the gateway, see
-`web/__init__.py:theme_asset`). A hand-written theme lives there alone. A theme whose decorations are drawn by script
+`web/assets.py:theme_asset`). A hand-written theme lives there alone. A theme whose decorations are drawn by script
 keeps its source here, out of `static/` : nothing here is ever served.
 
 | Theme | Source | Generated |

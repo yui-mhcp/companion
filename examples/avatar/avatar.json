@@ -1,0 +1,19 @@
+{
+  "outfit": "rin",
+  "decor": "dawn",
+  "icon": "icon.png",
+  "outfits": [
+    {
+      "id": "rin",
+      "label": "Rin",
+      "model": "outfits/rin.vrm",
+      "portrait": "portraits/rin.webp",
+      "arms": -3,
+      "headroom": 0
+    }
+  ],
+  "motions": {
+    "idle": "motions/idle.vrma",
+    "talk": "motions/talk.vrma"
+  }
+}

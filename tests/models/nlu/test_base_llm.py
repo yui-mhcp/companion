@@ -1043,9 +1043,31 @@ def test_infer_persists_the_repetition_guard(llm):
     assert query.metadata['repetition_guard'] == _GUARD
 
 
+def test_infer_records_what_the_repetition_guard_did(llm):
+    _, second, out = _guarded_turns(llm, repetition_guard = _GUARD)
+    first, answer = [m for m in out['session'].messages if m.role == 'assistant']
+    assert 'guard' not in first.metadata, 'No earlier answer : no guard'
+
+    record = answer.metadata['guard']
+    assert record == second['logits_processors'].measure(second['logits_processors'].source)
+    assert record['steps'] == answer.metadata['n_output_tokens'] and record['penalized'] > 0
+
+
+def test_a_failing_measure_of_the_guard_keeps_the_answer(llm, monkeypatch):
+    from models.nlu.processors import RepetitionGuard
+
+    def fail(self, tokens): raise RuntimeError('no measure')
+    monkeypatch.setattr(RepetitionGuard, 'measure', fail)
+
+    _, _, out = _guarded_turns(llm, repetition_guard = _GUARD)
+    answer = [m for m in out['session'].messages if m.role == 'assistant'][-1]
+    assert answer.content == llm.model.reply_text and 'guard' not in answer.metadata
+
+
 def test_infer_without_repetition_guard(llm):
     _, second, out = _guarded_turns(llm)
     assert 'logits_processors' not in second
+    assert all('guard' not in m.metadata for m in out['session'].messages)
     assert 'repetition_guard' not in [m for m in out['session'].messages if m.role == 'user'][-1].metadata
 
 def test_the_audience_is_kept_by_the_conversation_never_in_its_messages(llm):

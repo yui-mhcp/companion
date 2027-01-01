@@ -1,19 +1,19 @@
 cff-version: 1.2.0
 message: "If you use this project in your work, please cite it as below."
-title: "companion: a local AI companion, with a memory and a web interface"
+title: "Companion: An Open-Source Engine for Local AI Companions with Long-Term Memory"
 abstract: >-
   Engine to build a self-hosted AI companion, with its own persona, a long-term
   memory and a web interface, running on a local LLM (llama.cpp or TensorRT-LLM).
   Main repository of the yui-mhcp projects : it contains the complete codebase
   (LLM, memory, tools, embeddings, OCR, detection, STT and TTS).
 authors:
-  - name: "yui"
+  - name: "yui-mhcp"
     email: "yui-mhcp@tutanota.com"
 type: software
-version: 0.1.0
-date-released: 2026-12-25
+version: 0.2.0
+date-released: 2027-01-01
 license: AGPL-3.0-or-later
-url: "https://github.com/yui-mhcp"
+url: "https://github.com/yui-mhcp/companion"
 repository-code: "https://github.com/yui-mhcp/companion"
 keywords:
   - ai-companion

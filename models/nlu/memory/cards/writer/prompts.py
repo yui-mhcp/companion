@@ -269,6 +269,12 @@ HIDDEN_POINTERS = Translation(
     en = '… ({n} pointer(s) to its sub-cards, not shown: the index lists them. Complete the card with `edit`, never with `write`)'
 )
 
+# the pointer line left in a card by the grouping of a theme into a sub-card (`store/grouping.py`, its theme added)
+POINTER = Translation(
+    fr = '- {topic} : fiche {name}.',
+    en = '- {topic}: card {name}.'
+)
+
 # the texts of the rendering of the cards and of the output of a block (an interface for the model)
 # — the messages of the tools (their summaries, their errors) are those of
 # the tools (`cards/tools/`, `CardToolkit`, the special cards)
@@ -429,10 +435,7 @@ _MESSAGES   = {
     ),
     # the grouping of a theme into a sub-card, at the commit (`store/grouping.py`) : the pointer line left in the
     # card (its theme added) and the template description of a new sub-card
-    'group_pointer'     : Translation(
-        fr = '- {topic} : fiche {name}.',
-        en = '- {topic}: card {name}.'
-    ),
+    'group_pointer'     : POINTER,
     'group_description' : Translation(
         fr = '{owner} : {topic}',
         en = '{owner}: {topic}'

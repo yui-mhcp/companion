@@ -18,7 +18,7 @@ Only the latest release receives security fixes. A problem found in one of the [
 
 **The web page of `companion.py`**
 - It has no login : whoever reaches it can read your conversations. This is why it only listens on your own machine (`127.0.0.1`), and refuses the requests coming from other websites
-- Do not expose its port, neither on the internet nor through a tunnel or a reverse proxy. To reach a companion from another device, the gateway (`web/gateway.py`) requires an account and a password
+- Do not expose its port, neither on the internet nor through a tunnel or a reverse proxy. To reach a companion from another device, the gateway (`web/gateway/`) requires an account and a password
 - The other programs and users of your machine are trusted
 
 **Your data**

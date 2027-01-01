@@ -296,7 +296,10 @@ def play_scenario(target, scenario, *, lang = None):
         suspended on, the actions of an inner conversation through the target (`inner_event`, `write_files`, `resume`) :
         such a scenario is played on a persisted agent (`open_scenario(persist = True)`).
         The scenario is the unit of history (`open_scenario` / `close_scenario`), the sessions
-        its hard cuts
+        its hard cuts.
+
+        With a target whose `final_close` is `False`, the last session is dropped (`target.drop_session`) rather than
+        closed when nothing reads what its close writes : a session with a generated turn, in a scenario without `probes`
     """
     prompt_lang = lang or scenario.lang
     logger.info('Playing scenario {} (prompts : {})'.format(scenario.id, prompt_lang or 'default'))
@@ -313,7 +316,7 @@ def play_scenario(target, scenario, *, lang = None):
         ** ({'persist' : True} if uses_inner else {})
     })
     try:
-        for sess in scenario.sessions:
+        for index, sess in enumerate(scenario.sessions):
             target.open_session(sess.time, lang = prompt_lang, session_id = sess.id, ** {
                 key : value for key, value in (
                     ('conversation', sess.conversation), ('user', sess.user), ('kind', sess.kind), ('description', sess.description),
@@ -382,7 +385,11 @@ def play_scenario(target, scenario, *, lang = None):
                     ))
             finally:
                 # the close may report its cost and the memory state after it (final fold)
-                closed = target.close_session() or {}
+                drop = (
+                    not target.final_close and index == len(scenario.sessions) - 1 and not scenario.probes
+                    and any(not turn.scripted for turn in turns)
+                )
+                closed = (target.drop_session() if drop else target.close_session()) or {}
 
             sessions.append(SessionRecord(
                 time = sess.time, turns = turns, id = sess.id,

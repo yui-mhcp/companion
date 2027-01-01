@@ -10,7 +10,7 @@
 # limitations under the License.
 
 """
-    `WebAccounts` : the accounts of a `WebPlatform`, received from its gateway (`web/gateway.py`, `web/sync.py`), the only
+    `WebAccounts` : the accounts of a `WebPlatform`, received from its gateway (`web/gateway/`, `web/sync.py`), the only
     source of the accounts. The bot keeps a copy without passwords nor tokens : `[{user_id, name, is_admin, token_sha256,
     person?}]` (a json file, `{accounts : [...]}`), a token known by its digest only (`token_digest`) — the copy is never
     a credential.
@@ -122,7 +122,6 @@ class WebAccounts:
         self.accounts   = _load(path, initial)
         self.refused    = {}        # `{user_id : code}` : why the last mapping failed
         self.names  = []            # the ids whose name was not added to the table `names`
-        self._mapped    = {}        # `{user_id : person}` : the accounts mapped by the last reception
         self._nonces    = collections.OrderedDict()
         self._tokens    = (None, None, {})
 
@@ -144,7 +143,7 @@ class WebAccounts:
     def set_bot(self, bot):
         """ The accounts of the copy get their people (the reception that wrote them may have stopped before) """
         try:
-            self.refused = self._map(self.accounts)
+            self.refused, _ = self._map(self.accounts)
         except Exception as e:
             logger.error('The accounts of the app could not be mapped to their people : {}'.format(e))
         return self
@@ -238,23 +237,26 @@ class WebAccounts:
             raise Rejected(409, 'Unknown nonce')
         accounts = _checked(data.get('accounts', None))
 
-        await self._execute(self._store, accounts)
-        await self._name(accounts)
+        mapped = await self._execute(self._store, accounts)
+        await self._name(accounts, mapped)
         logger.info('Accounts received from the gateway ({} accounts, {} refused)'.format(len(accounts), len(self.refusals())))
         answer = self._state()
         return answer, signature(self.key, REPLY, nonce, answer)
 
     def _store(self, accounts):
-        """ Keep the registry `accounts`, then map its new accounts to their people. Blocking """
+        """ Keep the registry `accounts`, then map its new accounts to their people : `{user_id : person}` of
+            these. Blocking """
         if self.path: write_json(self.path, {'accounts' : accounts})
         self.accounts = accounts
-        self.refused  = self._map(accounts)
+        self.refused, mapped = self._map(accounts)
+        return mapped
 
     def _map(self, accounts):
-        """ Give their person to the accounts of `accounts` that have none (see the module docstring) : `{user_id :
-            code}` of those that cannot get one. Blocking (the table of the accounts written) """
+        """ Give their person to the accounts of `accounts` that have none (see the module docstring) : `(refused,
+            mapped)`, `{user_id : code}` of those that cannot get one and `{user_id : person}` of the others. Blocking
+            (the table of the accounts written) """
         people = self.bot.people if self.bot is not None else None
-        if people is None or not people.accounts: return {}
+        if people is None or not people.accounts: return {}, {}
 
         table, protected = people.accounts, set(people.admins) | set(people.presence)
         additions, refused, mapped = {}, {}, {}
@@ -286,12 +288,10 @@ class WebAccounts:
             ))
         for user_id, code in refused.items():
             logger.warning('The account `{}` of the app is refused : {}'.format(user_id, code))
-        self._mapped = mapped
-        return refused
+        return refused, mapped
 
-    async def _name(self, accounts):
-        """ The names of the people mapped by the last reception join the table `names` when they are free """
-        mapped = self._mapped
+    async def _name(self, accounts, mapped):
+        """ The names of the people `mapped` (`_store`) join the table `names` when they are free """
         names  = {mapped[account['user_id']] : account['name'] for account in accounts if account['user_id'] in mapped}
         self.names = []
         if not names or self.bot is None: return

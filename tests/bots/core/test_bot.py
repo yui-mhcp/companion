@@ -11,6 +11,8 @@
 
 """ Tests for the engine of a bot (:class:`bots.core.bot.Bot`) and its platforms. """
 
+import time
+import signal
 import asyncio
 import hashlib
 import dataclasses
@@ -25,7 +27,7 @@ from bots.core.events import (
     UNKNOWN_ATTACHMENT, UNSUPPORTED_MODALITY, USER, ExchangeStatus, MessageEvent, Notice, SessionEvent, Trace
 )
 from bots.core.exchange import ExchangeError
-from bots.core.message import Message
+from bots.core.message import Message, channel_key
 from tests.bots._helpers import (
     EchoFeature, FakeModel, RecordingBot, RecordingPlatform, make_message, make_models, make_resources
 )
@@ -193,6 +195,28 @@ def test_exchange_ensures_its_profile_first(asserts):
     asyncio.run(bot.start_exchange(make_message(), 'text'))
 
     asserts.assert_equal([['text']], loaded)
+
+@pytest.mark.parametrize('ready', (True, False))
+def test_an_input_is_in_the_snapshots_while_its_models_are_loaded(asserts, ready):
+    """ A page opened meanwhile, or after a failure (to send it again), shows it : the event itself is its handler's """
+    models = make_models(llm = {'ready' : ready})
+    gate, bot = models['llm'].block(), RecordingBot(features = [EchoFeature()], resources = make_resources(models = models))
+    message = make_message()
+
+    def texts():
+        return [[m['text'] for m in ex['messages']] for ex in bot.exchanges.snapshot(channel_key(message))]
+
+    async def main():
+        exchange = asyncio.ensure_future(bot.start_exchange(message, 'text', data = {'text' : 'Bonjour'}))
+        while not models['llm'].started: await asyncio.sleep(0.005)
+        meanwhile = texts()
+        gate.set()
+        await exchange
+        return meanwhile
+
+    asserts.assert_equal([['Bonjour']], asyncio.run(main()))
+    asserts.assert_equal([['Bonjour']], texts())
+    asserts.assert_equal([], bot.of_type(MessageEvent))
 
 def test_exchange_fails_when_its_profile_cannot_be_loaded(asserts):
     feature = EchoFeature(('voice', ))
@@ -405,6 +429,8 @@ def test_a_closed_session_is_a_boundary_of_the_snapshot(asserts):
     bot = RecordingBot(features = [feature])
     asyncio.run(bot.start_exchange(make_message(), 'text', exchange_id = 'e1', data = {'text' : 'hi'}))
 
+    # longer than the precision of the clock of Windows
+    time.sleep(0.03)
     asyncio.run(bot.emit(make_message(), SessionEvent(action = CLOSED, session_id = 's1', end = 1.0)))
     asserts.assert_equal([], bot.exchanges.snapshot('anna'))
 
@@ -639,6 +665,87 @@ def test_serve_runs_until_a_stop_is_requested():
 
     asyncio.run(main())
     assert host.platform.closed == 1 and host.platforms['chat'].closed == 1
+
+def test_a_signal_stops_the_bot_without_the_handlers_of_the_loop(monkeypatch):
+    """ The loops of Windows have no signal handler """
+    def missing(* _): raise NotImplementedError()
+
+    host, aborts    = RecordingBot(), []
+    request_stop    = host.request_stop
+    host.request_stop   = lambda *, abort = False: (aborts.append(abort), request_stop(abort = abort))
+    previous    = signal.getsignal(signal.SIGTERM)
+    async def main():
+        monkeypatch.setattr(asyncio.get_running_loop(), 'add_signal_handler', missing, raising = False)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            task = asyncio.ensure_future(host.serve())
+            await asyncio.sleep(0.05)
+            signal.raise_signal(sig)
+            await asyncio.wait_for(task, timeout = 5)
+
+    asyncio.run(main())
+    assert host.platform.closed == 2 and signal.getsignal(signal.SIGTERM) is previous
+    # a Ctrl+C stops at once, a service manager lets the answers finish
+    assert aborts == [True, False]
+
+class _Answering(EchoFeature):
+    """ An answer in progress until `finish` is set, or its abort ; `steps` : what happened """
+    def __init__(self):
+        super().__init__()
+        self.steps, self.started, self.finish = [], asyncio.Event(), asyncio.Event()
+
+    async def handle_exchange(self, exchange):
+        exchange.on_abort(self.finish.set)
+        self.started.set()
+        await self.finish.wait()
+        self.steps.append('aborted' if exchange.aborted else 'answered')
+
+def _stop_while_answering(during):
+    """ The steps of a bot stopped (`request_stop`) during an answer, `during(host, feature)` run meanwhile """
+    feature = _Answering()
+    host = RecordingBot(features = [feature], platforms = [_ChatPlatform()], resources = make_resources())
+    stop = host.stop_providers
+    host.stop_providers = lambda: (feature.steps.append('stopped'), stop())
+
+    async def main():
+        serving = asyncio.ensure_future(host.serve())
+        await asyncio.sleep(0)
+        exchange = asyncio.ensure_future(host.start_exchange(make_message(), 'text', data = {'text' : 'hi'}))
+        await asyncio.wait_for(feature.started.wait(), timeout = 5)
+        await during(host, feature)
+        await asyncio.wait_for(asyncio.gather(serving, exchange), timeout = 5)
+
+    asyncio.run(main())
+    return feature.steps
+
+def test_a_stopped_bot_finishes_its_answers_first():
+    async def during(host, feature):
+        host.request_stop()
+        await asyncio.sleep(0.05)
+        # no new input meanwhile, and its platforms still give the answer
+        assert await host.start_exchange(make_message('pazu'), 'text', data = {'text' : 'hi'}) is None
+        assert feature.steps == [] and host.platforms['chat'].closed == 0
+        feature.finish.set()
+
+    assert _stop_while_answering(during) == ['answered', 'stopped']
+
+def test_a_bot_stopped_at_once_aborts_its_answers():
+    async def at_once(host, feature):
+        host.request_stop(abort = True)
+    async def then_at_once(host, feature):
+        host.request_stop()
+        await asyncio.sleep(0.05)
+        assert feature.steps == []
+        host.request_stop(abort = True)
+
+    for during in (at_once, then_at_once): assert _stop_while_answering(during) == ['aborted', 'stopped']
+
+def test_an_answer_too_long_is_aborted(monkeypatch):
+    from bots.core import bot as bot_module
+
+    monkeypatch.setattr(bot_module, 'EXCHANGE_STOP_TIMEOUT', 0.05)
+    async def during(host, feature):
+        host.request_stop()
+    assert _stop_while_answering(during) == ['aborted', 'stopped']
 
 def test_serve_ends_with_its_platforms():
     class _Once(_ChatPlatform):

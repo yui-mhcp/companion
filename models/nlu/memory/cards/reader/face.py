@@ -46,6 +46,7 @@ from ..agenda import agenda_window
 from ..options import resolve_options
 from ..special import display_names, pinned_names, room_card_name
 from ..base import CardMemoryBase
+from ..compact import compact_pointers
 from ..store.views import card_view, line_scores, pointer_lines
 from . import render
 from .prefetch import PREFETCH, announce, extracts, prefetched, select_lines
@@ -191,7 +192,7 @@ class CardMemoryReader(CardMemoryBase):
                     self.index_state(self.store.state), self._texts, names = self.display_names(turn),
                     read = self.read_tool, count = self.token_counter().count_text, pinned_max_tokens = self.pinned_max_tokens,
                     index_max_tokens = self.max_index_tokens, now = getattr(turn, 'now', None), lang = self.text_lang,
-                    tz = self.tz, extras = self.index_extras(turn)
+                    tz = self.tz, extras = self.index_extras(turn), compact = self.compact['index']
                 )
             except Exception:
                 self._stale = True
@@ -213,7 +214,8 @@ class CardMemoryReader(CardMemoryBase):
         outcome, card, text = render.read_card(
             state, name, self._texts, frozen = self.frozen(turn), names = self.display_names(turn),
             prefetched = {title : bool(item.get('complete', False)) for title, item in prefetched(turn).items()},
-            now = getattr(turn, 'now', None), lang = self.text_lang, tz = self.tz, view = self._read_view(turn, state)
+            now = getattr(turn, 'now', None), lang = self.text_lang, tz = self.tz, view = self._read_view(turn, state),
+            compact = self.compact['pointers']
         )
         if outcome == render.FOUND and card in announced: text = '{}\n{}'.format(text, self._texts['discreet'])
         self._observed['cards_reads'].append({'name' : str(name).strip(), 'card' : card, 'outcome' : outcome})
@@ -240,13 +242,18 @@ class CardMemoryReader(CardMemoryBase):
         budget = self.views['read_tokens']
         count  = self.token_counter().count_text
         def view(card):
-            if budget is None or count('\n'.join(card.lines)) <= budget: return None
+            pointers = compact_pointers(card, state, self.text_lang, mode = self.compact['pointers'])
+            lines    = pointers.rendered if pointers is not None else card.lines
+            if budget is None or count('\n'.join(lines)) <= budget: return None
             item   = prefetched(turn).get(card.name, None)
             skip   = set(item.get('lines', None) or ()) if item is not None and item.get('version', None) == card.version else set()
+            # the line of the sub-cards names them all : shown even when the pointer to one of them was prefetched
+            if pointers is not None: skip -= {pointers.first, * pointers.folded}
             vector = self.query_vector(turn) if self._embedder is not None else None
             scores = line_scores(self.store, card, vector) if vector is not None else None
             indices = card_view(
-                card.lines, budget, count, scores = scores, recent = self.views['recent'], skip = skip,
+                pointers.lines if pointers is not None else card.lines, budget, count, scores = scores,
+                recent = self.views['recent'], skip = skip | pointers.folded if pointers is not None else skip,
                 keep = pointer_lines(card, state)
             )
             return indices, len(skip)

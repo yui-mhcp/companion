@@ -24,6 +24,7 @@ import os
 import logging
 import threading
 
+from functools import partial
 from concurrent.futures import Future, ThreadPoolExecutor
 
 import pytest
@@ -479,6 +480,22 @@ def test_a_failing_result_between_two_turns_is_logged(tmp_path, caplog):
     applier.run()
     assert received == ['next']
 
+def test_what_waits_for_the_end_of_the_turn():
+    """ Applied once per turn, at the end of the last one in progress ; at once without a turn """
+    memories, called = MemoryList(), []
+    callback = partial(called.append, 1)
+    memories.begin_turn()
+    memories.begin_turn()
+    memories.after_turn(callback)
+    memories.after_turn(callback)
+    memories.emit('test')
+    memories.end_turn()
+    assert called == []
+    memories.end_turn()
+    assert called == [1]
+    memories.after_turn(callback)
+    assert called == [1, 1]
+
 @pytest.mark.timeout(20)
 def test_a_chain_of_jobs_goes_on_between_two_turns(tmp_path, executor):
     """ A callback submitting a new job : the chain goes on without any event """
@@ -603,3 +620,19 @@ def test_query_embedding_outside_of_a_list():
     assert memory.embed_query(embedder, 'a').shape == (1, 4)
     memory.embed_query(embedder, 'a')
     assert len(embedder.calls) == 2
+
+def test_a_hurried_flush_tells_the_jobs_in_progress(tmp_path, executor):
+    """ `hurried` : someone waits for the jobs (the close of the session) — a long job may stop there """
+    memory, memories = _deferred(tmp_path, _Applier(), executor)
+    started, received = threading.Event(), []
+    def job():
+        started.set()
+        for _ in range(500):
+            if memories.hurried: return 'stopped'
+            threading.Event().wait(0.01)
+        return 'never told'
+
+    memories.submit(memory, job, received.append)
+    assert started.wait(timeout = 10) and not memories.hurried
+    memories.flush(hurried = True)
+    assert received == ['stopped'] and not memories.hurried
